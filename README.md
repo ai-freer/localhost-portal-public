@@ -60,7 +60,7 @@ Uninstalling preserves project files and browser favorites. For changing ports, 
 
 You can maintain entries in three ways:
 
-- **Use the CLI:** run `python3 portal_cli.py services list --query workbench` to search the file. Both `services` and `shares` support list, show, add, update, delete, and status. With `filePersistence` enabled and the server started with `--editable`, writes open a Portal tab automatically and save to both the instance file and the selected browser profile. See the [CLI examples](CLI.md) for commands and conflict handling.
+- **Use the CLI:** run `python3 portal_cli.py services list --query workbench` to search the file. Both `services` and `shares` support list, show, add, update, delete, and status. With `filePersistence` enabled and the server started with `--editable`, writes reuse an open Portal tab when available and save to both the instance file and the selected browser profile. Shared links also support deleting empty categories. See the [CLI examples](CLI.md) for commands and conflict handling.
 - **Edit in the page:** add, edit, or delete services and shared links through the card menus. This is convenient for occasional changes.
 - **Edit configuration files:** edit JSON yourself or ask an AI assistant to do it. This is useful for bulk organization, categorization, and artwork.
 

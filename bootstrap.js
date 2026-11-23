@@ -67,13 +67,37 @@
       }
     };
 
-    async function runCli(bridge) {
+    async function cacheCliFavicon(source, request) {
+      if (!source) return null;
+      try {
+        const image = new Image();
+        image.src = source;
+        await image.decode();
+        const {naturalWidth:width,naturalHeight:height} = image;
+        if (!width || !height || width > 4096 || height > 4096) return null;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 64;
+        const scale = 64 / Math.max(width,height);
+        const w = width*scale, h = height*scale;
+        canvas.getContext('2d').drawImage(image,(64-w)/2,(64-h)/2,w,h);
+        const payload = canvas.toDataURL('image/png').split(',')[1];
+        const cached = await request('favicon',payload);
+        return cached.ok ? (await cached.json()).file : null;
+      } catch {
+        return null;
+      }
+    }
+
+    const cliOrigin = location.hostname === '127.0.0.1' && location.protocol === 'http:';
+
+    async function runCli(bridge, browserTab) {
       const [,port,ticket] = bridge;
       const endpoint = 'http://127.0.0.1:'+port;
       const request = (action, body) => fetch(endpoint+'/'+action+'/'+ticket, {
         method:'POST', credentials:'omit', redirect:'error', body,
       });
       const claim = await request('claim');
+      if (claim.status === 409) return; // Another tab in this profile already accepted it.
       if (!claim.ok) throw new Error('无法获取 CLI 请求');
       const command = await claim.json();
       let result;
@@ -93,23 +117,33 @@
         } else {
           if (!PortalFileStore.enabled) throw new Error('实例未启用文件写入，未修改收藏');
           if (!inSync) throw new Error('配置文件与浏览器收藏不一致，请先用 status 核对并合并');
-          const {next,item} = PortalConfig.applyCommand(kind, before, command, artwork);
+          const currentArtwork = kind === 'shares' ? await json('artwork.json') : artwork;
+          const {next,item,category} = PortalConfig.applyCommand(kind, before, command, currentArtwork);
+          if (kind === 'services' && command.action === 'add' && !item.nonWeb) {
+            const file = await cacheCliFavicon(command.favicon,request);
+            if (file) item.favicon = {file,origin:new URL(item.url).origin};
+          }
           const checkBrowser = () => {
             if (localStorage.getItem(site.storage[kind]) !== raw) throw new Error('浏览器收藏刚被修改，请重试');
           };
           const rollback = await PortalFileStore.save(kind, before, next, checkBrowser);
+          const updated = JSON.stringify(next);
           try {
             checkBrowser();
-            localStorage.setItem(site.storage[kind], JSON.stringify(next));
+            localStorage.setItem(site.storage[kind], updated);
           } catch (error) {
             try { await rollback(); }
             catch { throw new Error('浏览器未保存，文件回滚遇到冲突。请用 status 核对后再操作'); }
             throw new Error('浏览器未保存，文件已回滚：'+error.message);
           }
           PortalInstance[kind] = next;
-          data = {space:kind, action:command.action, inSync:true, entry:item};
+          // Native storage events reach the other tabs; also update the tab that handled this request.
+          window.dispatchEvent(new StorageEvent('storage', {
+            key:site.storage[kind], oldValue:raw, newValue:updated, storageArea:localStorage,
+          }));
+          data = {space:kind, action:command.action, inSync:true, entry:item, category};
         }
-        result = {ok:true,data};
+        result = {ok:true,data:{...data,browserTab}};
       } catch (error) {
         result = {ok:false,error:error.message};
       }
@@ -117,12 +151,61 @@
       if (!finish.ok) throw new Error('CLI 未收到结果');
       return result.ok ? (command.action === 'status' ? 'CLI 已核对浏览器收藏' : 'CLI 已同步本地配置与浏览器收藏') : 'CLI：'+result.error;
     }
-    const bridge = location.hostname === '127.0.0.1' && location.protocol === 'http:'
-      && /^#portal-cli=(\d{1,5})\.([A-Za-z0-9_-]{32})$/.exec(location.hash);
+    const bridge = cliOrigin && /^#portal-cli=(\d{1,5})\.([A-Za-z0-9_-]{32})$/.exec(location.hash);
+    async function subscribeCli() {
+      if (!cliOrigin || !navigator.locks || typeof EventSource === 'undefined') return;
+      const profile = await navigator.locks.request('portal-cli-profile', () => {
+        const key = site.storage.services+':cli-profile';
+        const current = localStorage.getItem(key);
+        if (/^[a-f0-9]{32}$/.test(current)) return current;
+        const generated = crypto.randomUUID().replaceAll('-','');
+        localStorage.setItem(key,generated);
+        return generated;
+      });
+      const ua = navigator.userAgent;
+      const browser = /Edg\//.test(ua) ? 'edge' : /Firefox\//.test(ua) ? 'firefox'
+        : /OPR\//.test(ua) || navigator.brave ? 'other' : /Chrome\//.test(ua) ? 'chrome'
+        : /Safari\//.test(ua) ? 'safari' : 'other';
+      const path = '/cli-events?'+new URLSearchParams({profile,browser});
+      let disconnect;
+      function connect(takeOver = false) {
+        if (disconnect) return;
+        const controller = new AbortController();
+        let release;
+        const hold = new Promise(resolve=>{ release = resolve; });
+        disconnect = () => { controller.abort(); release(); };
+        const options = takeOver ? {steal:true} : {signal:controller.signal};
+        // One stream per profile keeps the browser's same-origin connection slots free.
+        navigator.locks.request(site.storage.services+':cli-stream',options,async () => {
+          if (controller.signal.aborted) return;
+          const events = new EventSource(path);
+          try {
+            events.onmessage = async ({data}) => {
+              try {
+                const {port,ticket} = JSON.parse(data);
+                if (Number.isInteger(port) && port >= 1024 && port <= 65535 && /^[A-Za-z0-9_-]{32}$/.test(ticket)) {
+                  await runCli([null,port,ticket],'reused');
+                }
+              } catch {
+                // The CLI may have exited before this tab could claim its request.
+              }
+            };
+            await hold;
+          } finally {
+            events.close();
+          }
+        }).catch(()=>release()).finally(()=>{ disconnect = undefined; });
+      }
+      window.addEventListener('pagehide',()=>disconnect?.());
+      window.addEventListener('pageshow',event=>{ if (event.persisted) connect(); });
+      document.addEventListener('visibilitychange',()=>{ if (!document.hidden) connect(); });
+      connect(Boolean(bridge));
+    }
+
     let cliNotice;
     if (bridge) {
       history.replaceState(null, '', location.pathname+location.search);
-      try { cliNotice = await runCli(bridge); }
+      try { cliNotice = await runCli(bridge,'opened'); }
       catch (error) { cliNotice = 'CLI：'+error.message; }
     }
     PortalConfig.loadSaved(localStorage, site.storage.services, services, PortalConfig.services);
@@ -139,12 +222,13 @@
     document.querySelector('#quick-example').textContent = site.quickExample || '示例';
     for (const src of ['card-media.js','service-presentation.js','visuals.js','services.js','shares.js']) {
       await new Promise((resolve,reject)=>{
-        const script = document.createElement('script'); script.src=src+'?v='+ (src==='service-presentation.js'?'0.3.3-card-visuals-icon1':(['services.js','shares.js'].includes(src)?'0.3.4-cli':'0.3.3-card-visuals'));
+        const script = document.createElement('script'); script.src=src+'?v='+ (['service-presentation.js','services.js','shares.js'].includes(src)?'0.3.5-cli-tabs':'0.3.3-card-visuals');
         script.onload=resolve; script.onerror=()=>reject(new Error(`无法加载 ${src}`));
         document.body.append(script);
       });
     }
     if (cliNotice) toast(cliNotice);
+    subscribeCli().catch(()=>{}); // Without a background tab, the CLI opens one as needed.
   } catch (error) {
     const notice = document.createElement('p'); notice.setAttribute('role','alert');
     notice.textContent = '导航未能加载：' + error.message + '。已有浏览器配置未被修改。';

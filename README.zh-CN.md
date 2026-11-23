@@ -58,7 +58,7 @@ py -3 portal_server.py --port 7576
 
 有三种方式：
 
-- **用 CLI**：`python3 portal_cli.py services list --query workbench` 可查询文件。`services` 和 `shares` 均支持增删改查及 `status`。启用 `filePersistence` 并以 `--editable` 启动后，增删改会自动打开 Portal 标签页，同时保存到实例文件和浏览器收藏。见 [CLI 命令示例](CLI.md)。
+- **用 CLI**：`python3 portal_cli.py services list --query workbench` 可查询文件。`services` 和 `shares` 均支持增删改查及 `status`。启用 `filePersistence` 并以 `--editable` 启动后，增删改会优先复用已有 Portal 标签页，在后台同步实例文件和浏览器收藏。分享空间还可以删除空分类。见 [CLI 命令示例](CLI.md)。
 - **在页面编辑**：添加服务或分享，使用卡片菜单修改、删除。适合日常少量维护。
 - **修改配置文件**：自己编辑 JSON，或让 AI 修改。适合批量整理、分类和制作配图。
 

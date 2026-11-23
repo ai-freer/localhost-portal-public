@@ -4,7 +4,7 @@
   const ALL = '全部分享';
   const $s = selector => document.querySelector(selector);
   const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let config, activeCategory = ALL, query = '', editingId = null;
+  let config, activeCategory = ALL, query = '', editingId = null, editorSnapshot;
   const serviceWorkspace = $s('.workspace');
   const serviceChips = $s('#chips');
   const caption = $s('.sidebar-caption');
@@ -107,6 +107,7 @@
   }
   function openShareEditor(s) {
     editingId = s?.id || null;
+    editorSnapshot = JSON.stringify(s);
     $s('#share-form-title').textContent = s ? '编辑链接' : '添加链接';
     for (const [field,value] of Object.entries({name:s?.name || '', original:s?.originalName || '', url:s?.url || '', category:s?.category || (activeCategory === ALL ? config.categories[0] || '' : activeCategory), date:s?.date || '', aliases:(s?.aliases || []).join(', ')})) $s('#share-'+field).value = value;
     $s('#share-categories').innerHTML = config.categories.map(c => `<option value="${esc(c)}"></option>`).join('');
@@ -114,6 +115,10 @@
   }
   $s('#share-form').onsubmit = async event => {
     event.preventDefault();
+    if (editingId && editorSnapshot !== JSON.stringify(config.shares.find(s=>s.id===editingId))) {
+      toast('该链接已在其他位置修改，请重新打开编辑');
+      return;
+    }
     const item = {id:editingId || crypto.randomUUID(), name:$s('#share-name').value.trim(), originalName:$s('#share-original').value.trim(), url:$s('#share-url').value.trim(), category:$s('#share-category').value.trim(), date:$s('#share-date').value, aliases:$s('#share-aliases').value.split(/[,，]/).map(s => s.trim()).filter(Boolean)};
     try {
       await commit({...config, shares:editingId ? config.shares.map(s => s.id === editingId ? {...s,...item} : s) : [...config.shares,item]});
@@ -249,6 +254,7 @@
     try {
       config=validate(event.newValue===null ? PortalInstance.shares : JSON.parse(event.newValue));
       config.shares=PortalConfig.shareArtwork(config.shares,PortalInstance.shares.shares);
+      if (activeCategory !== ALL && !config.categories.includes(activeCategory)) activeCategory = ALL;
       renderShares();
       if(!unifiedPanel.hidden) renderUnified();
     } catch { toast('其他标签页的分享配置无法读取，当前列表未更改'); }

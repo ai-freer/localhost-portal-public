@@ -10,8 +10,10 @@ import secrets
 import subprocess
 import sys
 import time
-from urllib.request import build_opener, ProxyHandler
+from urllib.request import build_opener, ProxyHandler, Request
 import webbrowser
+
+from portal_favicon import cache_png, find_favicon
 
 
 ROOT = Path(__file__).resolve().parent
@@ -30,10 +32,25 @@ def open_portal(url, browser):
         raise RuntimeError('无法打开浏览器')
 
 
-def browser_request(origin, command, browser, timeout):
+def notify_portal(origin, port, ticket, browser):
+    if browser not in (None, 'chrome', 'edge', 'firefox', 'safari'):
+        return False
+    body = json.dumps({'port': port, 'ticket': ticket, 'browser': browser}).encode()
+    request = Request(f'{origin}/cli-notify', data=body, headers={
+        'X-Portal-CLI': '1', 'Content-Type': 'application/json',
+    })
+    try:
+        with LOCAL_HTTP.open(request, timeout=1) as response:
+            return response.status == 202
+    except OSError:
+        return False
+
+
+def browser_request(origin, command, browser, timeout, asset_root=None):
     ticket = secrets.token_urlsafe(24)
     claimed = False
     result = None
+    cached = None
 
     class Bridge(BaseHTTPRequestHandler):
         def setup(self):
@@ -44,7 +61,7 @@ def browser_request(origin, command, browser, timeout):
             pass
 
         def do_POST(self):
-            nonlocal claimed, result
+            nonlocal claimed, result, cached
             host = f'127.0.0.1:{self.server.server_port}'
             _, action, supplied = self.path.split('/', 2) if self.path.count('/') == 2 else ('', '', '')
             if (self.headers.get('Host') != host or self.headers.get('Origin') != origin
@@ -55,6 +72,17 @@ def browser_request(origin, command, browser, timeout):
             if action == 'claim' and not claimed and self.headers.get('Content-Length', '0') == '0':
                 claimed = True
                 self.reply(command)
+                return
+            if action == 'favicon' and claimed and result is None and asset_root and command.get('favicon'):
+                try:
+                    size = int(self.headers.get('Content-Length', '0'))
+                    if not 0 < size <= 65536:
+                        raise ValueError('invalid icon size')
+                    cached = cache_png(asset_root, command['id'], self.rfile.read(size))
+                    file = cached.relative_to(asset_root).as_posix()
+                except (OSError, ValueError):
+                    file = None
+                self.reply({'file': file})
                 return
             if action == 'finish' and claimed and result is None:
                 try:
@@ -85,8 +113,14 @@ def browser_request(origin, command, browser, timeout):
 
     with HTTPServer(('127.0.0.1', 0), Bridge) as server:
         server.timeout = min(timeout, 0.2)
-        open_portal(f'{origin}/#portal-cli={server.server_port}.{ticket}', browser)
         deadline = time.monotonic() + timeout
+        if notify_portal(origin, server.server_port, ticket, browser):
+            # Network events can reach background tabs, but a suspended tab may not answer.
+            reuse_deadline = time.monotonic() + min(1.5, timeout / 3)
+            while not claimed and time.monotonic() < reuse_deadline:
+                server.handle_request()
+        if not claimed:
+            open_portal(f'{origin}/#portal-cli={server.server_port}.{ticket}', browser)
         while result is None and time.monotonic() < deadline:
             server.handle_request()
     if result is None:
@@ -94,6 +128,11 @@ def browser_request(origin, command, browser, timeout):
             raise RuntimeError('浏览器未回传结果。请先用 list 和 status 核对是否已保存，再重试。')
         raise RuntimeError('浏览器未接收请求。请确认打开了 Portal，以及选择了正确的浏览器。')
     if not result['ok']:
+        if cached:
+            try:
+                cached.unlink(missing_ok=True)
+            except OSError:
+                pass
         raise RuntimeError(result.get('error') or '浏览器处理失败')
     return result['data']
 
@@ -112,6 +151,8 @@ def setup_parser():
         commands.add_parser('show', help='按 ID 或完整 URL 查项目文件').add_argument('target')
         commands.add_parser('status', help='对照项目文件和当前浏览器，报告差异')
         commands.add_parser('delete', help='按 ID 或完整 URL 删除').add_argument('target')
+        if space == 'shares':
+            commands.add_parser('delete-category', help='删除空分享分类').add_argument('target', metavar='分类名')
         for action in ('add', 'update'):
             form = commands.add_parser(action, help='新增条目' if action == 'add' else '修改指定字段')
             if action == 'update':
@@ -125,6 +166,8 @@ def setup_parser():
             if space == 'services':
                 form.add_argument('--note')
                 form.add_argument('--emoji')
+                if action == 'add':
+                    form.add_argument('--no-favicon', action='store_true', help='跳过站点图标抓取')
                 form.add_argument('--tunnel', action=argparse.BooleanOptionalAction, default=None)
                 protocol = form.add_mutually_exclusive_group()
                 protocol.add_argument('--non-web', dest='nonWeb', action='store_true', default=None)
@@ -178,10 +221,13 @@ def main():
             changes = {key: getattr(args, key) for key in field_names if getattr(args, key, None) is not None}
             if args.action == 'update' and not changes:
                 raise RuntimeError('请至少指定一个要修改的字段')
-            result = browser_request(origin, {
+            command = {
                 'space': args.space, 'action': args.action, 'target': getattr(args, 'target', None),
                 'changes': changes, 'id': secrets.token_hex(16),
-            }, args.browser, args.timeout)
+            }
+            if args.space == 'services' and args.action == 'add' and not (args.nonWeb or args.no_favicon):
+                command['favicon'] = find_favicon(args.url.strip())
+            result = browser_request(origin, command, args.browser, args.timeout, asset_root=root)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.CalledProcessError, webbrowser.Error) as error:
         parser.exit(1, f'Portal CLI：{error}\n')

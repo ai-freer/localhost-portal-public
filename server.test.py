@@ -1,5 +1,6 @@
 import sys
 sys.dont_write_bytecode = True
+from contextlib import closing
 import http.client
 import base64
 import io
@@ -69,10 +70,45 @@ class ServerTests(unittest.TestCase):
         finally:
             server.shutdown();server.server_close();thread.join()
 
+    def test_cli_notifications_select_one_profile_and_require_loopback_context(self):
+        port = self.server.server_port
+        payload = json.dumps({'port': 18080, 'ticket': 'a' * 32, 'browser': 'chrome'})
+        post_headers = {'X-Portal-CLI': '1', 'Content-Type': 'application/json'}
+
+        def notify(headers=post_headers):
+            with closing(http.client.HTTPConnection('127.0.0.1', port, timeout=2)) as conn:
+                conn.request('POST', '/cli-notify', payload, headers=headers)
+                response = conn.getresponse()
+                response.read()
+                return response.status
+
+        def connect(profile, browser='chrome', site='same-origin'):
+            conn = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
+            self.addCleanup(conn.close)
+            conn.request('GET', f'/cli-events?profile={profile}&browser={browser}',
+                         headers={'Sec-Fetch-Site': site, 'Accept': 'text/event-stream'})
+            response = conn.getresponse()
+            if response.status == 200:
+                self.assertEqual(response.readline(), b': connected\n')
+                self.assertEqual(response.readline(), b'\n')
+            return response
+
+        self.assertEqual(notify(), 204)
+        self.assertEqual(notify({**post_headers, 'Origin': 'https://example.com'}), 403)
+        self.assertEqual(connect('c' * 32, site='same-site').status, 403)
+        chrome = connect('d' * 32)
+        firefox = connect('e' * 32, 'firefox')
+        self.assertEqual(firefox.status, 200)
+        self.assertEqual(notify(), 202)
+        message = json.loads(chrome.readline().removeprefix(b'data: '))
+        self.assertEqual(message, {'port': 18080, 'ticket': 'a' * 32})
+        self.assertEqual(connect('f' * 32).status, 200)
+        self.assertEqual(notify(), 204)
+
     def test_denies_git_traversal_metadata_and_directory_listing(self):
         for path in ('/.git/HEAD','/.git/config','/.git/logs/HEAD','/%2egit/HEAD','/%2Egit/HEAD',
                      '/%252egit/HEAD','/../.git/HEAD','/%2e%2e/.git/HEAD','/x/../index.html',
-                     '/README.md','/.env','/autostart.py','/portal_server.py','/skills/','//.git/HEAD',
+                     '/README.md','/.env','/autostart.py','/portal_server.py','/portal_cli.py','/skills/','//.git/HEAD',
                      '/index.html/','/%00index.html'):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path)[0],404)

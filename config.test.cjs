@@ -88,3 +88,16 @@ test('CLI 新增、编辑、删除按空间验证，规范化 URL 查重和定�
  assert.equal(deleted.item.id,'other');
  assert.deepEqual(deleted.next.shares.map(row=>row.id),['reading']);
 });
+
+test('CLI 只能删除存在且没有链接的分享分类',()=>{
+ const before = C.shares({categories:['资料','空分类','另一个'],shares:[share],custom:{keep:true}});
+ const run = target=>C.applyCommand('shares',before,{action:'delete-category',target},{});
+ assert.throws(()=>run('不存在'),/找不到/);
+ assert.throws(()=>run('资料'),/仍有分享/);
+ const {next,category} = run('空分类');
+ assert.equal(category,'空分类');
+ assert.deepEqual(next.categories,['资料','另一个']);
+ assert.deepEqual(next.shares,before.shares);
+ assert.deepEqual(next.custom,{keep:true});
+ assert.deepEqual(before.categories,['资料','空分类','另一个']);
+});

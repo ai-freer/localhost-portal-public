@@ -29,16 +29,31 @@ const PortalServicePresentation = (() => {
     return {file:b.file,iconOnly:b.iconOnly===true,scale:Number.isFinite(b.scale)?Math.max(.5,Math.min(1,b.scale)):1,darkFile:safe(b.darkFile)?b.darkFile:null,iconFile:safe(b.iconFile)?b.iconFile:b.file,surface:['light','dark'].includes(b.surface)?b.surface:'none',
       attribution:typeof b.attribution==='string'?b.attribution.slice(0,300):''};
   }
-  function attachBrand(card,item,mapping) {
-    const b=brand(mapping,item);if(!b)return;
+  function favicon(item) {
+    const {file,origin}=item.favicon || {};
+    if (typeof file !== 'string' || !/^assets\/favicons\/[a-f0-9]{32}\.png$/.test(file)) return null;
+    try {
+      const url = new URL(item.url);
+      return ['http:','https:'].includes(url.protocol) && origin === url.origin ? file : null;
+    } catch { return null; }
+  }
+  function attachIcon(card,file,surface='none') {
+    const placeholder=card.querySelector('.emoji');
+    if (!placeholder) return;
+    const image=new Image();
+    image.alt='';
+    image.className='service-brand-icon brand-surface-'+surface;
+    image.onload=()=>placeholder.replaceChildren(image);
+    image.src=file;
+  }
+  function attachBrand(card,b) {
     if(!b.iconOnly){
     const img=new Image();img.alt='';img.className='service-brand-image';
     const layer=document.createElement('span');layer.className='service-brand-art brand-surface-'+b.surface;layer.setAttribute('aria-hidden','true');const picture=document.createElement('picture');if(b.darkFile){const source=document.createElement('source');source.media='(prefers-color-scheme: dark)';source.srcset=b.darkFile;picture.append(source);}picture.style.transform=`scale(${b.scale})`;picture.append(img);layer.append(picture);
     img.onload=()=>{if(!card.contains(layer))card.prepend(layer);card.classList.add('has-service-brand');};
     img.onerror=()=>{layer.remove();card.classList.remove('has-service-brand');};img.src=b.file;
     }
-    const emoji=card.querySelector('.emoji');
-    if(emoji){const icon=new Image();icon.alt='';icon.className='service-brand-icon brand-surface-'+b.surface;icon.onload=()=>emoji.replaceChildren(icon);icon.src=b.iconFile;}
+    attachIcon(card,b.iconFile,b.surface);
     if(b.attribution)card.title=b.attribution;
   }
   function credits(mapping) {
@@ -49,8 +64,13 @@ const PortalServicePresentation = (() => {
     node.textContent=text;
   }
   function decorate(card,item,mapping,copy) {
-    attachBrand(card,item,mapping);
-    const v=resolve(mapping,item);if(!v)return;
+    const b=brand(mapping,item), v=resolve(mapping,item);
+    if (b) attachBrand(card,b);
+    else if (!v) {
+      const file=favicon(item);
+      if (file) attachIcon(card,file);
+    }
+    if(!v)return;
     card.classList.add('endpoint-card','endpoint-'+v.kind);
     const art=document.createElement('span');art.className='endpoint-art';art.setAttribute('aria-hidden','true');art.innerHTML=svg(v.kind,'endpoint-drawing');card.prepend(art);
     const emoji=card.querySelector('.emoji');if(emoji)emoji.innerHTML=svg(v.kind,'endpoint-icon');

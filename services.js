@@ -101,10 +101,11 @@ function renderChips(){
   }
 }
 
-let editId = null;
+let editId = null, editorSnapshot;
 function openEditor(s, prefill){
   cancelJump();
   editId = s ? s.id : null;
+  editorSnapshot = JSON.stringify(s);
   $('#form-title').textContent = s ? '编辑服务' : '添加服务';
   const catSel = $('#f-category');
   catSel.innerHTML = '';
@@ -122,6 +123,10 @@ function openEditor(s, prefill){
 }
 
 async function saveFromForm(){
+  if (editId && editorSnapshot !== JSON.stringify(services.find(s=>s.id===editId))) {
+    toast('该服务已在其他位置修改，请重新打开编辑');
+    return;
+  }
   const name = $('#f-name').value.trim();
   const url = $('#f-url').value.trim();
   if(!name || !url){ toast('中文名和 URL 必填'); return; }

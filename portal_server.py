@@ -6,17 +6,20 @@ import json
 import os
 import re
 from pathlib import Path
+from queue import Empty, Full, Queue
 import stat
 import hashlib
 import tempfile
 import threading
-from urllib.parse import unquote, urlsplit, urlparse
+from urllib.parse import parse_qs, unquote, urlsplit, urlparse
 import xml.etree.ElementTree as ET
 
 RUNTIME_FILES = ('index.html', 'bootstrap.js', 'config.js', 'services.js', 'shares.js',
                  'visuals.js', 'service-presentation.js', 'card-media.js', 'card-media.css', 'card-media.json', 'instance.json', 'services.json', 'shares.json', 'artwork.json')
 
 
+CLI_BROWSERS = {'chrome', 'edge', 'firefox', 'safari', 'other'}
+CLI_ID = re.compile(r'[A-Za-z0-9_-]{32}')
 OPTIONAL_FILES = {'card-media.json'}
 IMAGE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
                '.webp': 'image/webp', '.avif': 'image/avif'}
@@ -110,7 +113,14 @@ def runtime_snapshot(root, overrides=None):
 def make_server(root, port, editable=False):
     root = Path(root).resolve()
     write_lock = threading.Lock()
+    cli_lock = threading.Lock()
+    cli_tabs = {}
+
     class Handler(http.server.BaseHTTPRequestHandler):
+        def log_request(self, code='-', size='-'):
+            if self.path.partition('?')[0] != '/cli-events':
+                super().log_request(code, size)
+
         def do_PUT(self):
             name = urlsplit(self.path).path.lstrip('/')
             host = self.headers.get('Host', '')
@@ -143,8 +153,87 @@ def make_server(root, port, editable=False):
             except (OSError, ValueError, TypeError, json.JSONDecodeError, ET.ParseError):
                 self.send_error(400)
 
+        def cli_host(self):
+            return self.headers.get('Host') == f'127.0.0.1:{self.server.server_port}'
+
+        def do_POST(self):
+            if self.path != '/cli-notify':
+                self.send_error(404)
+                return
+            if (not self.cli_host() or self.headers.get('Origin') is not None
+                    or self.headers.get('X-Portal-CLI') != '1'
+                    or self.headers.get('Content-Type') != 'application/json'):
+                self.send_error(403)
+                return
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 256:
+                    raise ValueError('invalid size')
+                request = json.loads(self.rfile.read(size))
+                port, ticket, browser = request['port'], request['ticket'], request['browser']
+                if (type(port) is not int or not 1024 <= port <= 65535 or not CLI_ID.fullmatch(ticket)
+                        or (browser is not None and browser not in CLI_BROWSERS)):
+                    raise ValueError('invalid notification')
+            except (OSError, KeyError, TypeError, ValueError):
+                self.send_error(400)
+                return
+            message = json.dumps({'port': port, 'ticket': ticket})
+            delivered = False
+            with cli_lock:
+                eligible = {inbox:profile for inbox,(profile,family) in cli_tabs.items()
+                            if browser is None or browser == family}
+                # Tabs of one profile share its identifier. Never guess between profiles.
+                if len(set(eligible.values())) == 1:
+                    for inbox in eligible:
+                        try:
+                            inbox.put_nowait(message)
+                            delivered = True
+                        except Full:
+                            pass
+            self.send_response(202 if delivered else 204)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+        def stream_cli(self, query):
+            if (not self.cli_host() or self.headers.get('Sec-Fetch-Site') != 'same-origin'
+                    or self.headers.get('Accept') != 'text/event-stream'):
+                self.send_error(403)
+                return
+            params = parse_qs(query)
+            profile = params.get('profile', [''])[0]
+            browser = params.get('browser', [''])[0]
+            if not CLI_ID.fullmatch(profile) or browser not in CLI_BROWSERS:
+                self.send_error(400)
+                return
+            inbox = Queue(maxsize=4)
+            try:
+                with cli_lock:
+                    cli_tabs[inbox] = (profile, browser)
+                self.connection.settimeout(3)
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.end_headers()
+                self.wfile.write(b': connected\n\n')
+                while True:
+                    try:
+                        message = inbox.get(timeout=5)
+                        self.wfile.write(f'data: {message}\n\n'.encode())
+                    except Empty:
+                        self.wfile.write(b': heartbeat\n\n')
+            except OSError:
+                pass
+            finally:
+                with cli_lock:
+                    cli_tabs.pop(inbox, None)
+
         def do_GET(self):
-            self.respond(False)
+            path = urlsplit(self.path)
+            if path.path == '/cli-events':
+                self.stream_cli(path.query)
+            else:
+                self.respond(False)
 
         def do_HEAD(self):
             self.respond(True)

@@ -1,5 +1,5 @@
 {
-  "version": "0.3.4-cli",
+  "version": "0.3.5-cli-tabs",
   "files": [
     "index.html",
     "bootstrap.js",
@@ -19,6 +19,7 @@
     "AUTOSTART.md",
     "portal_server.py",
     "portal_cli.py",
+    "portal_favicon.py",
     "CLI.md",
     "portal_cli.test.py",
     "server.test.py",

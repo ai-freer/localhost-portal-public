@@ -76,6 +76,12 @@ const PortalConfig = (() => {
   }
   function applyCommand(kind, before, command, artwork) {
     const {action,target,changes,id} = command;
+    if (kind === 'shares' && action === 'delete-category') {
+      if (!before.categories.includes(target)) fail('找不到该分享分类');
+      if (before.shares.some(item=>item.category===target)) fail('该分类仍有分享链接，请先移动或删除这些链接');
+      const categories = before.categories.filter(category=>category!==target);
+      return {next:shares({...before,categories}),category:target};
+    }
     let item, items;
     if (action === 'add') {
       item = {...changes,id};

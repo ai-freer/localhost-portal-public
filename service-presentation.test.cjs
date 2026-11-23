@@ -40,3 +40,23 @@ test('icon-only brand replaces the icon without adding a background logo',()=>{
   assert.equal(icons.length,1);assert.equal(icons[0].url,'assets/brands/example.png');assert.equal(prepends,0);
  } finally {global.Image=previousImage;}
 });
+
+test('CLI favicon stays in the icon slot, yields to configured branding, and falls back on failure',()=>{
+ const url='https://example.com/tool', file='assets/favicons/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png';
+ const item={url,favicon:{file,origin:'https://example.com'}};
+ const original=global.Image, icons=[];
+ const card={querySelector:s=>s==='.emoji'?{replaceChildren:node=>icons.push(node)}:null,prepend:()=>assert.fail('unexpected card background')};
+ let load=true;
+ global.Image=class {set src(value){this.url=value;if(load)this.onload?.();}};
+ const render=(entry,mapping={})=>P.decorate(card,entry,mapping,()=>{});
+ try {
+  render(item);
+  assert.equal(icons.at(-1).url,file);
+  render(item,{services:{[url]:{brand:{file:'assets/brands/example.png',iconOnly:true}}}});
+  assert.equal(icons.at(-1).url,'assets/brands/example.png');
+  render({...item,url:'https://example.org'});
+  render({...item,favicon:{...item.favicon,file:'https://example.com/icon.png'}});
+  load=false;render(item);
+  assert.equal(icons.length,2);
+ } finally {global.Image=original;}
+});
