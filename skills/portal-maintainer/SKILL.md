@@ -40,6 +40,9 @@ description: 帮助用户启动和维护 Personal Portal 导航实例，包括 C
 
 ## 浏览器编辑与文件合并
 
+实例提供 `portal_cli.py` 时，优先用 CLI 维护条目。先核对目标实例的端口与浏览器配置文件，按 [CLI 命令说明](../../CLI.md) 操作。`list` 和 `show` 读项目文件，`status` 核对浏览器收藏。启用本机写入的实例用 `add`、`update`、`delete` 完成两处同步。使用 CLI 的回传结果确认同步，随后按需核对页面搜索及配图。出现差异或回传超时时先用 `status` 核对，避免盲目重试或覆盖。
+
+
 文件修改不等于浏览器已更新。浏览器收藏优先，加载时不会因文件版本增加自动替换。
 
 实例若显式启用 `filePersistence` 并使用带 `--editable` 的本机服务，网页编辑先写入实例 JSON 再更新浏览器；文件和浏览器不一致时拒绝覆盖，应先备份并核对合并。此模式不自动提交 Git。未启用时沿用下列浏览器保存规则。
@@ -52,7 +55,7 @@ description: 帮助用户启动和维护 Personal Portal 导航实例，包括 C
 
 ## 检查与交付
 
-在项目根目录运行相关检查：配置修改用 node --test config.test.cjs；自启动或服务器变化用 python3 autostart.test.py 和 python3 server.test.py。check-public.cjs 只用于保留虚构示例的公共候选稿，不是个人实例的验收条件，它也检查可达 Git 历史与下一次提交身份；未批准公开身份时失败是预期行为，不擅自修改身份或重写历史。
+在项目根目录运行相关检查：配置修改用 node --test config.test.cjs；CLI 改动另跑 python3 -B portal_cli.test.py；自启动或服务器变化用 python3 autostart.test.py 和 python3 server.test.py。check-public.cjs 只用于保留虚构示例的公共候选稿，不是个人实例的验收条件，它也检查可达 Git 历史与下一次提交身份；未批准公开身份时失败是预期行为，不擅自修改身份或重写历史。
 
 实际检查所改内容的搜索、分类、目标地址、保存与刷新。配图变化按 SHARE_CARD_STYLE.md 检查桌面深浅主题及手机截图。没有浏览器能力时，不宣称视觉或收藏同步通过。
 

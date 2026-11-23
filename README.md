@@ -58,8 +58,9 @@ Uninstalling preserves project files and browser favorites. For changing ports, 
 
 ## Add your own content
 
-There are two ways to maintain entries:
+You can maintain entries in three ways:
 
+- **Use the CLI:** run `python3 portal_cli.py services list --query workbench` to search the file. Both `services` and `shares` support list, show, add, update, delete, and status. With `filePersistence` enabled and the server started with `--editable`, writes open a Portal tab automatically and save to both the instance file and the selected browser profile. See the [CLI examples](CLI.md) for commands and conflict handling.
 - **Edit in the page:** add, edit, or delete services and shared links through the card menus. This is convenient for occasional changes.
 - **Edit configuration files:** edit JSON yourself or ask an AI assistant to do it. This is useful for bulk organization, categorization, and artwork.
 
@@ -88,7 +89,7 @@ The example uses the existing sample category `工具`; choose a category from y
 
 ### Saving and backups
 
-Edits made in the page are saved only in the current browser. They do not write back to JSON or automatically enter Git. To back them up:
+With local file persistence enabled, successful page and CLI edits update the instance JSON and the selected browser. In the default browser-only mode, back up page edits as follows:
 
 1. Export services from the service configuration menu and shared links from the share configuration menu.
 2. Review the downloads and merge them into `services.json` and `shares.json` respectively.
@@ -174,6 +175,7 @@ Run these commands in the project root (tested with Node.js 22 and Python 3.13):
 node --test config.test.cjs git-privacy.test.cjs card-media.test.cjs service-presentation.test.cjs
 python3 autostart.test.py
 python3 server.test.py
+python3 -B portal_cli.test.py
 node check-public.cjs --identity-file .git/approved-public-identities.json
 ```
 

@@ -56,8 +56,9 @@ py -3 portal_server.py --port 7576
 
 ## 填入自己的内容
 
-有两种方式：
+有三种方式：
 
+- **用 CLI**：`python3 portal_cli.py services list --query workbench` 可查询文件。`services` 和 `shares` 均支持增删改查及 `status`。启用 `filePersistence` 并以 `--editable` 启动后，增删改会自动打开 Portal 标签页，同时保存到实例文件和浏览器收藏。见 [CLI 命令示例](CLI.md)。
 - **在页面编辑**：添加服务或分享，使用卡片菜单修改、删除。适合日常少量维护。
 - **修改配置文件**：自己编辑 JSON，或让 AI 修改。适合批量整理、分类和制作配图。
 
@@ -86,7 +87,7 @@ py -3 portal_server.py --port 7576
 
 ### 保存与备份要分清
 
-页面编辑只保存当前浏览器，不会写回 JSON，也不会自动进入 Git。要备份：
+启用本机写入后，CLI 和页面修改都会保存到实例文件与当前浏览器。在默认的仅浏览器模式下，可以按以下步骤备份：
 
 1. 在服务“配置”菜单导出服务，在“分享配置”菜单导出分享。
 2. 核对下载内容，写回对应的 `services.json`、`shares.json`。
@@ -172,10 +173,11 @@ Chrome 会把关键词传给导航的 `?q=` 参数，导航跨服务与分享搜
 node --test config.test.cjs git-privacy.test.cjs card-media.test.cjs service-presentation.test.cjs
 python3 autostart.test.py
 python3 server.test.py
+python3 -B portal_cli.test.py
 node check-public.cjs --identity-file .git/approved-public-identities.json
 ```
 
-前四项检查配置、保存规则、自启动、HTTP 隔离与 Git 隐私检查逻辑。最后一项只适用于保持虚构示例的发布候选稿；填写真实内容的个人实例不应为了通过它而删除自己的配置。
+前面的命令检查配置、保存规则、自启动、HTTP 隔离、CLI 和 Git 隐私检查逻辑。最后一项只适用于保持虚构示例的发布候选稿；填写真实内容的个人实例不应为了通过它而删除自己的配置。
 
 该脚本检查当前文件白名单、示例 URL 和部分敏感模式，并审查所有分支/标签可达的提交作者、提交者、标签作者、消息及历史文件对象（包括已删除文件），同时检查下次提交实际使用的身份。不会修改 Git 配置或历史。
 

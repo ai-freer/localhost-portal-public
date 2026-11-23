@@ -11,8 +11,6 @@
     PortalConfig.instance(site); PortalConfig.services(services); PortalConfig.shares(shares);
     const canonical = PortalConfig.canonicalLoopback(site, location.href);
     if (canonical) { location.replace(canonical); return; }
-    PortalConfig.loadSaved(localStorage, site.storage.services, services, PortalConfig.services);
-    PortalConfig.loadSaved(localStorage, site.storage.shares, shares, PortalConfig.shares);
     // Only inert local SVG drawing elements are allowed in instance artwork.
     const tags = new Set(['path','rect','circle','ellipse','line','polyline','polygon','g']);
     const attrs = new Set(['d','x','y','x1','x2','y1','y2','width','height','rx','ry','r','cx','cy','points','class','fill','stroke','stroke-width','stroke-dasharray','stroke-linecap','stroke-linejoin','opacity','transform']);
@@ -31,26 +29,104 @@
       if (item && typeof item === 'object' && !Array.isArray(item)) return Object.fromEntries(Object.entries(item).sort(([a],[b])=>a.localeCompare(b)));
       return item;
     });
+    async function readConfig(kind) {
+      const response = await fetch(kind+'.json', {cache:'no-store'});
+      if (!response.ok) throw new Error('无法读取当前配置文件');
+      const body = await response.text();
+      return {data:JSON.parse(body), body, revision:response.headers.get('ETag')};
+    }
+    async function writeConfig(kind, body, revision) {
+      const response = await fetch(kind+'.json', {
+        method:'PUT',
+        headers:{'Content-Type':'application/json','X-Portal-Write':'1','If-Match':revision},
+        body,
+      });
+      if (response.status === 409) throw new Error('配置文件刚被修改，请刷新并核对后重试');
+      if (!response.ok) throw new Error('写入本地配置失败，未保存修改');
+    }
+
     window.PortalFileStore = {
       enabled: site.filePersistence === true,
-      async save(kind, before, next) {
+      async save(kind, before, next, checkBrowser) {
         if (!this.enabled) return;
-        const validate = kind === 'services' ? PortalConfig.services : PortalConfig.shares;
-        const response = await fetch(kind+'.json', {cache:'no-store'});
-        if (!response.ok || !response.headers.get('ETag')) throw new Error('本地保存服务不可用，未保存修改');
-        const current = validate(await response.json());
-        const baseline = validate(before);
-        if (kind === 'services') baseline.services = baseline.services.map(item=>{
-          const original=current.services.find(s=>s.url===item.url);
-          if (!original || original.id) return item;
-          const copy={...item}; delete copy.id; return copy;
-        });
-        if (stable(current) !== stable(baseline)) throw new Error('配置文件已被其他位置修改，请先核对并合并');
-        const result = await fetch(kind+'.json', {method:'PUT', headers:{'Content-Type':'application/json','X-Portal-Write':'1','If-Match':response.headers.get('ETag')},body:JSON.stringify(validate(next),null,2)+'\n'});
-        if (result.status === 409) throw new Error('配置文件刚被修改，请刷新并核对后重试');
-        if (!result.ok) throw new Error('写入本地配置失败，未保存修改');
+        const original = await readConfig(kind);
+        if (!original.revision) throw new Error('本地保存服务不可用，未保存修改');
+        const current = PortalConfig.comparable(kind, original.data, original.data);
+        const baseline = PortalConfig.comparable(kind, before, original.data);
+        if (stable(current) !== stable(baseline)) throw new Error('配置文件与浏览器收藏不一致，请先用 status 核对并合并');
+        const body = JSON.stringify(PortalConfig[kind](next),null,2)+'\n';
+        checkBrowser?.();
+        await writeConfig(kind, body, original.revision);
+        return async () => {
+          // Roll back only while the file still contains this exact write.
+          const bytes = new TextEncoder().encode(body);
+          const digest = await crypto.subtle.digest('SHA-256', bytes);
+          const revision = Array.from(new Uint8Array(digest), n=>n.toString(16).padStart(2,'0')).join('');
+          await writeConfig(kind, original.body, revision);
+        };
       }
     };
+
+    async function runCli(bridge) {
+      const [,port,ticket] = bridge;
+      const endpoint = 'http://127.0.0.1:'+port;
+      const request = (action, body) => fetch(endpoint+'/'+action+'/'+ticket, {
+        method:'POST', credentials:'omit', redirect:'error', body,
+      });
+      const claim = await request('claim');
+      if (!claim.ok) throw new Error('无法获取 CLI 请求');
+      const command = await claim.json();
+      let result;
+      try {
+        const kind = command.space;
+        if (!['services','shares'].includes(kind)) throw new Error('无效的配置空间');
+        const raw = localStorage.getItem(site.storage[kind]);
+        const {data:file} = await readConfig(kind);
+        const before = PortalConfig[kind](raw === null ? file : JSON.parse(raw));
+        if (kind === 'shares') before.shares = PortalConfig.shareArtwork(before.shares, file.shares);
+        const online = PortalConfig.comparable(kind, before, file);
+        const onDisk = PortalConfig.comparable(kind, file, file);
+        const inSync = stable(online) === stable(onDisk);
+        let data;
+        if (command.action === 'status') {
+          data = {space:kind, inSync, browserSaved:raw !== null, ...PortalConfig.configDiff(kind, onDisk, online, stable)};
+        } else {
+          if (!PortalFileStore.enabled) throw new Error('实例未启用文件写入，未修改收藏');
+          if (!inSync) throw new Error('配置文件与浏览器收藏不一致，请先用 status 核对并合并');
+          const {next,item} = PortalConfig.applyCommand(kind, before, command, artwork);
+          const checkBrowser = () => {
+            if (localStorage.getItem(site.storage[kind]) !== raw) throw new Error('浏览器收藏刚被修改，请重试');
+          };
+          const rollback = await PortalFileStore.save(kind, before, next, checkBrowser);
+          try {
+            checkBrowser();
+            localStorage.setItem(site.storage[kind], JSON.stringify(next));
+          } catch (error) {
+            try { await rollback(); }
+            catch { throw new Error('浏览器未保存，文件回滚遇到冲突。请用 status 核对后再操作'); }
+            throw new Error('浏览器未保存，文件已回滚：'+error.message);
+          }
+          PortalInstance[kind] = next;
+          data = {space:kind, action:command.action, inSync:true, entry:item};
+        }
+        result = {ok:true,data};
+      } catch (error) {
+        result = {ok:false,error:error.message};
+      }
+      const finish = await request('finish',JSON.stringify(result));
+      if (!finish.ok) throw new Error('CLI 未收到结果');
+      return result.ok ? (command.action === 'status' ? 'CLI 已核对浏览器收藏' : 'CLI 已同步本地配置与浏览器收藏') : 'CLI：'+result.error;
+    }
+    const bridge = location.hostname === '127.0.0.1' && location.protocol === 'http:'
+      && /^#portal-cli=(\d{1,5})\.([A-Za-z0-9_-]{32})$/.exec(location.hash);
+    let cliNotice;
+    if (bridge) {
+      history.replaceState(null, '', location.pathname+location.search);
+      try { cliNotice = await runCli(bridge); }
+      catch (error) { cliNotice = 'CLI：'+error.message; }
+    }
+    PortalConfig.loadSaved(localStorage, site.storage.services, services, PortalConfig.services);
+    PortalConfig.loadSaved(localStorage, site.storage.shares, shares, PortalConfig.shares);
     document.title = site.title || '服务导航';
     const brand = document.querySelector('.brand');
     brand.lastChild.textContent = ' ' + (site.brand || '导航');
@@ -63,11 +139,12 @@
     document.querySelector('#quick-example').textContent = site.quickExample || '示例';
     for (const src of ['card-media.js','service-presentation.js','visuals.js','services.js','shares.js']) {
       await new Promise((resolve,reject)=>{
-        const script = document.createElement('script'); script.src=src+'?v='+ (src==='service-presentation.js'?'0.3.3-card-visuals-icon1':(['services.js','shares.js'].includes(src)?'0.3.3-filesave1':'0.3.3-card-visuals'));
+        const script = document.createElement('script'); script.src=src+'?v='+ (src==='service-presentation.js'?'0.3.3-card-visuals-icon1':(['services.js','shares.js'].includes(src)?'0.3.4-cli':'0.3.3-card-visuals'));
         script.onload=resolve; script.onerror=()=>reject(new Error(`无法加载 ${src}`));
         document.body.append(script);
       });
     }
+    if (cliNotice) toast(cliNotice);
   } catch (error) {
     const notice = document.createElement('p'); notice.setAttribute('role','alert');
     notice.textContent = '导航未能加载：' + error.message + '。已有浏览器配置未被修改。';

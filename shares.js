@@ -234,7 +234,7 @@
   async function initShares() {
     const [fallback] = await Promise.all([defaults(), servicesReady]);
     try { const saved = localStorage.getItem(SHARE_KEY); config = saved ? validate(JSON.parse(saved)) : fallback;
-      config.shares = config.shares.map(s => ({...s, ...(s.artwork ? {} : {artwork:PortalInstance.shares.shares.find(d=>d.id===s.id || d.url===s.url)?.artwork})})); }
+      config.shares = PortalConfig.shareArtwork(config.shares,PortalInstance.shares.shares); }
     catch { config = fallback; toast('分享缓存无法读取，已使用默认配置'); }
     switcher.querySelectorAll('button').forEach(button => button.onclick = () => switchSpace(button.dataset.space));
     renderShares();
@@ -248,7 +248,7 @@
     if(event.storageArea!==localStorage || event.key!==SHARE_KEY) return;
     try {
       config=validate(event.newValue===null ? PortalInstance.shares : JSON.parse(event.newValue));
-      config.shares=config.shares.map(s=>({...s,...(s.artwork ? {} : {artwork:PortalInstance.shares.shares.find(d=>d.id===s.id || d.url===s.url)?.artwork})}));
+      config.shares=PortalConfig.shareArtwork(config.shares,PortalInstance.shares.shares);
       renderShares();
       if(!unifiedPanel.hidden) renderUnified();
     } catch { toast('其他标签页的分享配置无法读取，当前列表未更改'); }

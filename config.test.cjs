@@ -44,3 +44,47 @@ test('当前实例的所有数据和配图引用有效',()=>{
  for(const item of shares.shares) assert.ok(art[item.artwork],item.id);
  assert.notEqual(site.storage.services,site.storage.shares);
 });
+
+test('CLI 比较能补齐旧收藏的配图和默认字段，且不会补回删除的条目',()=>{
+ const file = {categories:['资料'],shares:[share]};
+ const old = {categories:['资料'],shares:[{id:share.id,url:share.url,name:share.name,category:share.category}]};
+ assert.deepEqual(C.comparable('shares',old,file), C.comparable('shares',file,file));
+ const removed = {...old,shares:[]};
+ const diff = C.configDiff('shares',C.comparable('shares',file,file),C.comparable('shares',removed,file),JSON.stringify);
+ assert.deepEqual(diff.onlyInFile,[{id:share.id,url:share.url}]);
+ assert.equal(diff.browserCount,0);
+ assert.deepEqual(removed.shares,[]);
+});
+
+test('CLI 能比较旧版无 ID 的条目，但保留现有文件的稳定 ID 和自定义字段',()=>{
+ const unkeyed = {categories:['资料'],shares:[{...share,id:undefined}]};
+ const browser = {...unkeyed,shares:[share]};
+ assert.deepEqual(C.comparable('shares',unkeyed,unkeyed), C.comparable('shares',browser,unkeyed));
+ const file = {services:[{...service,id:'fixed',custom:{keep:true}}]};
+ const modified = {...file,services:[{...file.services[0],id:'different'}]};
+ assert.notDeepEqual(C.comparable('services',file,file), C.comparable('services',modified,file));
+ const {next,item} = C.applyCommand('services',file,{action:'update',target:'fixed',changes:{name:'重命名'}},{});
+ assert.equal(item.id,'fixed');
+ assert.deepEqual(next.services[0].custom,{keep:true});
+ assert.equal(file.services[0].name,service.name);
+});
+
+test('CLI 新增、编辑、删除按空间验证，规范化 URL 查重和定位',()=>{
+ const artwork = {reading:'<path/>'};
+ const base = {version:1,categories:['资料'],shares:[share]};
+ const {next,item} = C.applyCommand('shares',base,{action:'add',id:'other',changes:{
+  name:' 另外一份 ',url:'https://example.com?topic=a#part',category:'学习',artwork:'reading'
+ }},artwork);
+ assert.equal(item.name,'另外一份');
+ assert.equal(item.url,'https://example.com?topic=a#part');
+ assert.deepEqual(next.categories,['资料','学习']);
+ assert.throws(()=>C.applyCommand('shares',next,{action:'add',id:'duplicate',changes:{
+  name:'重复',category:'学习',url:'https://example.com/?topic=a#part'
+ }},artwork),/重复/);
+ assert.throws(()=>C.applyCommand('shares',next,{action:'update',target:'other',changes:{artwork:'missing'}},artwork),/配图/);
+ const updated = C.applyCommand('shares',next,{action:'update',target:'https://example.com/?topic=a#part',changes:{artwork:''}},artwork);
+ assert.equal(updated.item.artwork,undefined);
+ const deleted = C.applyCommand('shares',updated.next,{action:'delete',target:'other'},artwork);
+ assert.equal(deleted.item.id,'other');
+ assert.deepEqual(deleted.next.shares.map(row=>row.id),['reading']);
+});

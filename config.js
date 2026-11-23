@@ -35,6 +35,70 @@ const PortalConfig = (() => {
     });
     return {...data, version:data.version || 1, categories:[...new Set([...data.categories, ...items.map(s=>s.category)])], shares:items};
   }
+  const validators = {services, shares};
+  const sameUrl = (a,b) => new URL(a).href === new URL(b).href;
+  const sameEntry = (a,b) => (a.id && a.id === b.id) || sameUrl(a.url,b.url);
+  function shareArtwork(items, fileItems) {
+    return items.map(item=>{
+      const artwork = item.artwork || fileItems.find(original=>sameEntry(item,original))?.artwork;
+      return artwork ? {...item,artwork} : item;
+    });
+  }
+  function comparable(kind, data, file) {
+    const validated = validators[kind](data);
+    const items = kind === 'shares' ? shareArtwork(validated[kind],file[kind]) : validated[kind];
+    const withoutId = new Set(file[kind].filter(item=>!item.id).map(item=>new URL(item.url).href));
+    return {...validated,[kind]:items.map(item=>{
+      if (!withoutId.has(new URL(item.url).href)) return item;
+      const copy = {...item};
+      delete copy.id;
+      return copy;
+    })};
+  }
+  function configDiff(kind, file, browser, stable) {
+    const {[kind]:fileItems,...fileMeta} = file;
+    const {[kind]:browserItems,...browserMeta} = browser;
+    const identity = item => ({id:item.id,url:item.url});
+    const missing = (items,other) => items.filter(item=>!other.some(candidate=>sameEntry(item,candidate))).map(identity);
+    const changed = fileItems.flatMap(item=>{
+      const saved = browserItems.find(candidate=>sameEntry(item,candidate));
+      if (!saved) return [];
+      const fields = [...new Set([...Object.keys(item),...Object.keys(saved)])]
+        .filter(field=>stable(item[field]) !== stable(saved[field]));
+      return fields.length ? [{...identity(item),fields}] : [];
+    });
+    return {
+      fileCount:fileItems.length, browserCount:browserItems.length,
+      onlyInFile:missing(fileItems,browserItems), onlyInBrowser:missing(browserItems,fileItems), changed,
+      orderDiffers:stable(fileItems.map(identity)) !== stable(browserItems.map(identity)),
+      metadataDiffers:stable(fileMeta) !== stable(browserMeta),
+    };
+  }
+  function applyCommand(kind, before, command, artwork) {
+    const {action,target,changes,id} = command;
+    let item, items;
+    if (action === 'add') {
+      item = {...changes,id};
+      items = [...before[kind],item];
+    } else {
+      if (!['update','delete'].includes(action)) fail('未知的 CLI 操作');
+      let targetUrl;
+      try { targetUrl = new URL(target).href; } catch { /* An ID needs no URL normalization. */ }
+      const matches = before[kind].filter(entry=>entry.id === target || new URL(entry.url).href === targetUrl);
+      if (matches.length !== 1) fail('找不到唯一条目，请使用 list 核对 ID 或完整 URL');
+      const original = matches[0];
+      item = action === 'delete' ? original : {...original,...changes};
+      items = action === 'delete' ? before[kind].filter(entry=>entry !== original)
+        : before[kind].map(entry=>entry === original ? item : entry);
+    }
+    if (action !== 'delete') {
+      for (const field of ['name','url','category']) if (typeof item[field] === 'string') item[field]=item[field].trim();
+      if (item.artwork === '') delete item.artwork;
+      if (item.artwork !== undefined && !Object.hasOwn(artwork,item.artwork)) fail('配图引用不存在');
+    }
+    const next = validators[kind]({...before,[kind]:items});
+    return {next,item:action === 'delete' ? item : next[kind][items.indexOf(item)]};
+  }
   function loadSaved(storage, key, defaults, validate) {
     const raw = storage.getItem(key);
     // Never overwrite saved data during initialization, including on a file version bump.
@@ -58,6 +122,6 @@ const PortalConfig = (() => {
     url.hostname = '127.0.0.1';
     return url.href;
   }
-  return {services, shares, loadSaved, instance, canonicalLoopback};
+  return {services, shares, shareArtwork, comparable, configDiff, applyCommand, loadSaved, instance, canonicalLoopback};
 })();
 if (typeof module !== 'undefined') module.exports = PortalConfig;

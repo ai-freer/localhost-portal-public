@@ -1,5 +1,5 @@
 {
-  "version": "0.3.3-card-visuals",
+  "version": "0.3.4-cli",
   "files": [
     "index.html",
     "bootstrap.js",
@@ -18,6 +18,9 @@
     "autostart.test.py",
     "AUTOSTART.md",
     "portal_server.py",
+    "portal_cli.py",
+    "CLI.md",
+    "portal_cli.test.py",
     "server.test.py",
     "git-privacy.cjs",
     "git-privacy.test.cjs",
