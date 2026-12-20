@@ -43,8 +43,19 @@ function render(){
     const card = document.createElement('div');
     card.className = 'card';
     card.dataset.id = s.id;
-    card.innerHTML = `<button class="service-link" title="${escapeHtml(s.nonWeb?'复制连接串':'打开 '+s.name)}"><span class="emoji" aria-hidden="true">${escapeHtml(s.emoji||'📌')}</span><span class="service-info"><span class="name">${escapeHtml(s.name)}</span><span class="note" title="${escapeHtml(s.note||'')}">${escapeHtml(s.note||s.url)}</span></span></button><span class="port">${escapeHtml(portOf(s.url)||'—')}<small>${escapeHtml(protoOf(s.url))}</small></span><span class="connection"><span class="status" role="status">检测中</span>${s.tunnel?'<span class="tunnel-badge">SSH 隧道</span>':''}</span><span class="actions"><button data-act="edit" aria-label="编辑 ${escapeHtml(s.name)}">编辑</button><button data-act="del" aria-label="删除 ${escapeHtml(s.name)}">删除</button></span>`;
-    card.querySelector('.service-link').onclick = ()=>openUrl(s);
+    const copiesAddress = isAddressService(s);
+    const action = document.createElement(copiesAddress ? 'button' : 'a');
+    action.className = 'service-link';
+    action.innerHTML = `<span class="emoji" aria-hidden="true">${escapeHtml(s.emoji||'📌')}</span><span class="service-info"><span class="name">${escapeHtml(s.name)}</span><span class="note" title="${escapeHtml(s.note||'')}">${escapeHtml(s.note||s.url)}</span></span>`;
+    if (copiesAddress) {
+      action.type = 'button';
+      action.onclick = ()=>openUrl(s);
+    } else {
+      action.href = s.url;
+      action.title = '打开 ' + s.name;
+    }
+    card.innerHTML = `<span class="port">${escapeHtml(portOf(s.url)||'—')}<small>${escapeHtml(protoOf(s.url))}</small></span><span class="connection"><span class="status" role="status">检测中</span>${s.tunnel?'<span class="tunnel-badge">SSH 隧道</span>':''}</span><span class="actions"><button data-act="edit" aria-label="编辑 ${escapeHtml(s.name)}">编辑</button><button data-act="del" aria-label="删除 ${escapeHtml(s.name)}">删除</button></span>`;
+    card.prepend(action);
     card.querySelector('[data-act="edit"]').onclick = ()=>openEditor(s);
     card.querySelector('[data-act="del"]').onclick = ()=>del(s);
     PortalServicePresentation.decorate(card,s,PortalInstance.cardMedia,()=>openUrl(s));

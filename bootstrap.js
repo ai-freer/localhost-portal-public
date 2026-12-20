@@ -222,7 +222,10 @@
     document.querySelector('#quick-example').textContent = site.quickExample || '示例';
     for (const src of ['card-media.js','service-presentation.js','visuals.js','services.js','shares.js']) {
       await new Promise((resolve,reject)=>{
-        const script = document.createElement('script'); script.src=src+'?v='+ (['service-presentation.js','services.js','shares.js'].includes(src)?'0.3.5-cli-tabs':'0.3.3-card-visuals');
+        const script = document.createElement('script');
+        const version = src === 'services.js' ? '0.3.6-service-links'
+          : ['service-presentation.js','shares.js'].includes(src) ? '0.3.5-cli-tabs' : '0.3.3-card-visuals';
+        script.src = src + '?v=' + version;
         script.onload=resolve; script.onerror=()=>reject(new Error(`无法加载 ${src}`));
         document.body.append(script);
       });
