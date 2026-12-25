@@ -6,7 +6,7 @@
 
 纯静态 HTML、CSS 和 JavaScript，无后端、无需安装前端依赖或构建。服务与分享分为两个空间，顶部统一搜索；卡片支持深浅主题、分类、编辑和配置导入导出。卡片支持本地原生截图与裁切，加载失败时保留 SVG 或白卡，不依赖远程图片服务。
 
-**采用 [MIT 许可证](LICENSE)。** 源码仓库：[ai-freer/localhost-portal-public](https://github.com/ai-freer/localhost-portal-public)。 示例全部使用 example.com 虚构地址和虚构内容；打开示例链接不代表有对应的真实服务。
+**采用 [MITNC v1.0 许可证](LICENSE)**（[MIT + NO CLAUDE License](https://github.com/the-shop/mitnc/blob/v1.0/LICENSE)）。 源码仓库：[ai-freer/localhost-portal-public](https://github.com/ai-freer/localhost-portal-public)。 示例全部使用 example.com 虚构地址和虚构内容；打开示例链接不代表有对应的真实服务。
 
 ## 先运行起来
 
@@ -191,4 +191,4 @@ node check-public.cjs --identity-file .git/approved-public-identities.json
 
 ## 许可证
 
-本项目采用 [MIT 许可证](LICENSE)，版权署名为 ai-freer。
+本项目采用 [MITNC v1.0 许可证](LICENSE)（[规范文本](https://github.com/the-shop/mitnc/blob/v1.0/LICENSE)），版权署名为 ai-freer。
