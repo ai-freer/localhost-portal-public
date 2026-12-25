@@ -6,7 +6,7 @@ Bring your services, project entry points, and shared resources together in a se
 
 The portal is built with static HTML, CSS, and JavaScript. It has no backend, frontend dependencies, or build step. Services and shared links have separate spaces, with a unified search at the top. Cards support light and dark themes, categories, editing, and configuration import and export. They can use local screenshots with per-card cropping and fall back to SVG artwork or a plain card if an image fails to load; no remote image service is required.
 
-**Licensed under [MIT](LICENSE).** Repository: [ai-freer/localhost-portal-public](https://github.com/ai-freer/localhost-portal-public). All example content and `example.com` addresses are fictional; following an example link does not imply that a real service exists.
+**Licensed under [MITNC v1.0](LICENSE)** ([MIT + NO CLAUDE License](https://github.com/the-shop/mitnc/blob/v1.0/LICENSE)). Repository: [ai-freer/localhost-portal-public](https://github.com/ai-freer/localhost-portal-public). All example content and `example.com` addresses are fictional; following an example link does not imply that a real service exists.
 
 The user interface and the linked detailed guides and AI Skill are currently in Chinese; this README explains the main workflows in English.
 
@@ -193,4 +193,4 @@ The portal supports a three-level strategy that prioritizes native content, with
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE), copyright ai-freer.
+This project is licensed under the [MITNC v1.0 License](LICENSE) ([canonical text](https://github.com/the-shop/mitnc/blob/v1.0/LICENSE)), copyright ai-freer.
