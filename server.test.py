@@ -2,6 +2,7 @@ import sys
 sys.dont_write_bytecode = True
 from contextlib import closing
 import http.client
+import http.server
 import base64
 import io
 import plistlib
@@ -9,6 +10,7 @@ import json
 import hashlib
 from pathlib import Path
 import shutil
+import ssl
 import tempfile
 import threading
 import unittest
@@ -46,6 +48,108 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(self.request('/'+name), (200, (self.root/name).read_bytes()))
         self.assertEqual(self.request('/?space=shares')[0], 200)
         self.assertEqual(self.request('/index.html','HEAD'), (200,b''))
+
+    def configure_probe(self, url, **settings):
+        path = self.root / 'instance.json'
+        site = json.loads(path.read_text())
+        site.update(probeServices=True, serverProbes={'demo': url})
+        site.update(settings)
+        path.write_text(json.dumps(site))
+        service = {'id': 'demo', 'name': 'Demo', 'category': 'Tools', 'url': url}
+        (self.root / 'services.json').write_text(json.dumps({'services': [service]}))
+        return service
+
+    def post_probe(self, body=b'{"id":"demo"}', host='127.0.0.1', **overrides):
+        port = self.server.server_port
+        headers = {'Host': f'{host}:{port}', 'Origin': f'http://{host}:{port}',
+                   'Content-Type': 'application/json', 'X-Portal-Probe': '1'}
+        headers.update(overrides)
+        with closing(http.client.HTTPConnection('127.0.0.1', port, timeout=3)) as conn:
+            conn.request('POST', '/service-probe', body, headers=headers)
+            response = conn.getresponse()
+            data = response.read()
+            if response.status != 200:
+                return response.status, None
+            self.assertEqual(response.getheader('Cache-Control'), 'no-store')
+            for name in ('Set-Cookie', 'Location', 'X-Upstream'):
+                self.assertIsNone(response.getheader(name))
+            return response.status, json.loads(data)
+
+    def test_probe_returns_first_status_only_without_forwarding_credentials(self):
+        requests = []
+
+        class Site(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def do_GET(self):
+                requests.append((self.path, self.headers.get('Cookie'), self.headers.get('Authorization')))
+                self.send_response(self.server.code)
+                self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+                self.send_header('X-Upstream', 'not for the portal')
+                self.send_header('Set-Cookie', 'demo=one')
+                if self.server.code == 302:
+                    self.send_header('Location', '/not-allowed')
+                self.end_headers()
+                self.wfile.write(b'not for the portal')
+
+        with http.server.HTTPServer(('127.0.0.1', 0), Site) as upstream:
+            thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+            thread.start()
+            try:
+                self.configure_probe(f'http://127.0.0.1:{upstream.server_port}/view?q=a%20b#home')
+                for host, code in [('127.0.0.1', 200), ('localhost', 401), ('127.0.0.1', 302)]:
+                    upstream.code = code
+                    result = self.post_probe(host=host, Cookie='demo=two', Authorization='Demo')
+                    self.assertEqual(result, (200, {'status': code}))
+                self.assertEqual(requests, [('/view?q=a%20b', None, None)] * 3)
+            finally:
+                upstream.shutdown()
+                thread.join()
+
+    def test_probe_rejects_foreign_origins_and_caller_selected_urls(self):
+        self.configure_probe('https://example.com/view')
+        with patch.object(app, 'probe_status') as connect:
+            for headers in [{'host': 'example.com'}, {'Origin': 'https://example.com'}, {'Origin': ''},
+                            {'Sec-Fetch-Site': 'cross-site'}, {'X-Portal-Probe': ''}, {'Content-Type': 'text/plain'}]:
+                with self.subTest(headers=headers):
+                    self.assertEqual(self.post_probe(**headers)[0], 403)
+            for body in [b'{}', b'[]', b'{', b'{"id":" "}', b'{"id":1}', b'{"url":"https://example.com"}',
+                         b'{"id":"demo","url":"https://example.com/view"}', b'x' * 1025]:
+                with self.subTest(body=body[:40]):
+                    self.assertEqual(self.post_probe(body)[0], 400)
+            self.assertEqual(self.request('/service-probe?id=demo')[0], 404)
+            connect.assert_not_called()
+
+    def test_probe_requires_enabled_exact_pin_and_unique_web_service(self):
+        url = 'https://example.com/view#home'
+        with patch.object(app, 'probe_status') as connect:
+            for settings in [{'probeServices': False}, {'serverProbes': {}}, {'serverProbes': {'other': url}},
+                             {'serverProbes': {'demo': url.split('#')[0]}}]:
+                self.configure_probe(url, **settings)
+                self.assertEqual(self.post_probe()[0], 403)
+            for invalid in ['https://user@example.com/', 'ftp://example.com/', 'http://example.com:0/']:
+                self.configure_probe(invalid)
+                self.assertEqual(self.post_probe()[0], 403)
+            item = self.configure_probe(url)
+            (self.root / 'shares.json').write_text(json.dumps({'shares': [item], 'categories': ['Tools']}))
+            for items in [[], [dict(item, id='other')], [dict(item, nonWeb=True)], [item, item],
+                          [dict(item, url=url + '-edited')]]:
+                (self.root / 'services.json').write_text(json.dumps({'services': items}))
+                self.assertEqual(self.post_probe()[0], 403)
+            connect.assert_not_called()
+
+    def test_probe_fails_closed_on_timeout_or_tls_verification_failure(self):
+        self.configure_probe('https://example.com/view')
+        for failure in (TimeoutError(), ssl.SSLCertVerificationError()):
+            with patch.object(http.client, 'HTTPSConnection') as client:
+                client.return_value.request.side_effect = failure
+                self.assertEqual(self.post_probe(), (200, {'status': None}))
+                opts = client.call_args.kwargs
+                self.assertGreater(opts['timeout'], 0)
+                self.assertTrue(opts['context'].check_hostname)
+                self.assertEqual(opts['context'].verify_mode, ssl.CERT_REQUIRED)
+                client.return_value.close.assert_called_once()
 
     def test_editable_writes_require_origin_and_revision(self):
         server = app.make_server(self.root, 0, editable=True)

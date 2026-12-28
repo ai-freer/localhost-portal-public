@@ -87,7 +87,7 @@ For example, add an entry like this to the `services` array in `services.json`, 
 }
 ```
 
-The example uses the existing sample category `工具`; choose a category from your instance or configure a new one. Do not replace the entire file with a single entry. See [CONFIGURATION.md](CONFIGURATION.md) and [SHARE_CARD_STYLE.md](SHARE_CARD_STYLE.md) (Chinese) for adding shared links, categories, and artwork. Service probing is disabled in the example instance; set `probeServices` to `true` in `instance.json` to enable it. “Reachable” means an HTTP response was received; it does not prove login or application health.
+The example uses the existing sample category `工具`; choose a category from your instance or configure a new one. Do not replace the entire file with a single entry. See [CONFIGURATION.md](CONFIGURATION.md) and [SHARE_CARD_STYLE.md](SHARE_CARD_STYLE.md) (Chinese) for adding shared links, categories, and artwork. Service probing is disabled in the example instance; set `probeServices` to `true` in `instance.json` to enable it. “Reachable” means an HTTP response was received; it does not prove login or application health. If a site blocks cross-origin checks, you can opt specific services into [local server probes](CONFIGURATION.md#本机服务端探测) using `serverProbes` in `instance.json`. The local server verifies HTTPS certificates and returns only the response status.
 
 ### Saving and backups
 

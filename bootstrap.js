@@ -287,7 +287,7 @@
     for (const src of ['visuals.js','services.js','shares.js']) {
       await new Promise((resolve,reject)=>{
         const script = document.createElement('script');
-        script.src = src + '?v=0.3.7-covers';
+        script.src = src + '?v=0.3.8-probe';
         script.onload=resolve; script.onerror=()=>reject(new Error(`无法加载 ${src}`));
         document.body.append(script);
       });

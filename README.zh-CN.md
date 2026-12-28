@@ -83,7 +83,7 @@ py -3 portal_server.py --port 7576
 }
 ```
 
-不要把整个文件替换成单条记录。新增分享、分类和配图的完整说明见 [CONFIGURATION.md](CONFIGURATION.md) 与 [SHARE_CARD_STYLE.md](SHARE_CARD_STYLE.md)。演示配置关闭了服务探测；需要检测时在 `instance.json` 将 `probeServices` 改为 `true`。“可达”只代表收到 HTTP 响应，不证明登录成功或应用健康。
+不要把整个文件替换成单条记录。新增分享、分类和配图的完整说明见 [CONFIGURATION.md](CONFIGURATION.md) 与 [SHARE_CARD_STYLE.md](SHARE_CARD_STYLE.md)。演示配置关闭了服务探测；需要检测时在 `instance.json` 将 `probeServices` 改为 `true`。“可达”只代表收到 HTTP 响应，不证明登录成功或应用健康。站点同源策略限制浏览器探测时，可在 `instance.json` 中通过 `serverProbes` 单独开启[本机服务端探测](CONFIGURATION.md#本机服务端探测)，保留站点的安全策略。
 
 ### 保存与备份要分清
 

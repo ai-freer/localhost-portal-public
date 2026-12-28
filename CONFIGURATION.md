@@ -20,8 +20,26 @@ HTTP 边界：使用 `portal_server.py` 只提供明确列出的运行资源；�
 - `serviceCategories`：按 JSON 属性顺序展示。每个分类可配置 `icon`；`includeTunnel: true` 会包含所有标记为隧道的服务。
 - `shareCategories`：按分类名称配置 `icon`、`tone`、`sort`。`tone` 支持 blue、teal、violet、amber、rose；`sort` 支持 manual、date-desc。
 - `probeServices`：是否进行服务可达性检测。演示实例关闭；关闭时服务显示“未检测”。
+- `serverProbes`：可选。按服务 ID 和完整 URL 指定由本机 Portal 代为检查的网页服务，见下节。
 
 分类名称在当前兼容格式中仍是关联键；重命名时同时更新条目和实例分类配置。分享分类的显示顺序以 shares.json 的 categories 为准。新增用户分类没有主题配置时使用通用图标和蓝色。
+
+## 本机服务端探测
+
+部分站点的同源策略会阻止浏览器从导航页确认响应。在 `instance.json` 中启用检测，并仅为需要的服务配置 `serverProbes`。例如，以下字段授权本机导航检查示例工作台。
+
+```json
+{
+  "probeServices": true,
+  "serverProbes": {
+    "workspace": "https://example.com/workspace"
+  }
+}
+```
+
+- 键和值必须与 `services.json` 中的稳定 ID、完整 HTTP(S) 地址精确一致，包含查询参数与锚点。仅允许无副作用的只读入口，不放账号、密码或访问令牌。改地址后需重新核对该映射。未指定的网页仍由浏览器检测，非网页连接和分享链接不使用此接口。
+- 使用项目的 `portal_server.py` 从本机访问导航。更新服务器代码后要重启该服务。只变更配置时刷新导航即可。无需开启文件写入。浏览器向同源 `POST /service-probe` 只提交服务 ID，服务器重新核对磁盘配置，再直接 GET 目标，去掉锚点，校验 HTTPS 证书，不跟随重定向，不转发 Cookie 或认证信息，仅返回首个 HTTP 状态码或空值。
+- 卡片显示“可达”表示收到 HTTP 响应，包括重定向、认证错误和服务器错误。悬停可查看状态码。请求失败或等待超时显示“未确认”。点击“重新检测”可清除本页缓存。撤销单项授权时从 `serverProbes` 移除对应键，需要关闭全部检测时将 `probeServices` 设为 `false`。
 
 ## services.json
 

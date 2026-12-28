@@ -79,24 +79,10 @@ function openUrl(s,space='services'){
 
 const probeCache = new Map();
 async function probe(s, status){
-  if(PortalInstance.site.probeServices === false){
-    status.textContent='未检测'; status.title='此实例已关闭服务检测'; return;
-  }
-  if(s.nonWeb || !/^https?:\/\//.test(s.url)){
-    status.textContent = '未检测'; status.title = '非网页服务，点击名称复制连接串'; return;
-  }
-  if(!probeCache.has(s.url)){
-    const controller = new AbortController();
-    const timer = setTimeout(()=>controller.abort(), 4000);
-    // no-cors 的不透明响应不能读取状态码，只能确认收到响应。
-    const request = fetch(s.url, {mode:'no-cors', credentials:'omit', cache:'no-store', signal:controller.signal})
-      .then(()=>({kind:'ok', text:'可达', title:'已收到 HTTP 响应；不代表应用健康或认证成功'}))
-      .catch(()=>({kind:'unknown', text:'未确认', title:'连接失败、超时或浏览器限制；不能据此断定服务离线'}))
-      .finally(()=>clearTimeout(timer));
-    probeCache.set(s.url, request);
-  }
-  const result = await probeCache.get(s.url);
-  status.className = 'status ' + result.kind;
+  const key = JSON.stringify([s.id,s.url,!!s.nonWeb]);
+  if(!probeCache.has(key)) probeCache.set(key, PortalServicePresentation.reachability(PortalInstance.site,s));
+  const result = await probeCache.get(key);
+  status.className = result.kind ? 'status ' + result.kind : 'status';
   status.textContent = result.text; status.title = result.title;
 }
 

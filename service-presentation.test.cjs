@@ -60,3 +60,54 @@ test('CLI favicon stays in the icon slot, yields to configured branding, and fal
   assert.equal(icons.length,2);
  } finally {global.Image=original;}
 });
+
+const pinnedItem={id:'demo',url:'https://example.com/console#overview'};
+const pinnedSite={probeServices:true,serverProbes:{demo:pinnedItem.url}};
+test('指定服务只向同源导航提交 ID，收到目标 HTTP 响应即可确认可达',async()=>{
+  for(const status of [200,302,401,503]){
+    const calls=[];
+    const result=await P.reachability(pinnedSite,pinnedItem,async(...args)=>{
+      calls.push(args);
+      return {ok:true,json:async()=>({status})};
+    });
+    assert.equal(result.text,'可达');
+    assert.match(result.title,new RegExp('本机服务端收到 HTTP '+status));
+    assert.equal(calls.length,1);
+    const [[path,options]]=calls;
+    assert.equal(path,'/service-probe');
+    assert.equal(options.mode,'same-origin');
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.method,'POST');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.headers['X-Portal-Probe'],'1');
+    assert.deepEqual(JSON.parse(options.body),{id:'demo'});
+  }
+});
+
+test('本机请求成功不代表目标可达；失败时不重复直连目标',async()=>{
+  for(const response of [{ok:false},{ok:true,json:async()=>({status:null})},
+    {ok:true,json:async()=>({status:'200'})},{ok:true,json:async()=>({status:999})},null]){
+    const calls=[];
+    const result=await P.reachability(pinnedSite,pinnedItem,async path=>{
+      calls.push(path);
+      if(!response) throw Error('offline');
+      return response;
+    });
+    assert.deepEqual(calls,['/service-probe']);
+    assert.equal(result.text,'未确认');
+  }
+});
+
+test('关闭检测、连接串及地址失配都不会触发本机请求，其他网页保留浏览器检测',async()=>{
+  const calls=[];
+  const record=async(...args)=>{calls.push(args);};
+  assert.equal((await P.reachability({...pinnedSite,probeServices:false},pinnedItem,record)).text,'未检测');
+  assert.equal((await P.reachability(pinnedSite,{...pinnedItem,nonWeb:true},record)).text,'未检测');
+  assert.equal((await P.reachability(pinnedSite,{...pinnedItem,url:pinnedItem.url+'2'},record)).text,'未确认');
+  assert.equal(calls.length,0);
+  assert.equal((await P.reachability(pinnedSite,{...pinnedItem,id:'other'},record)).text,'可达');
+  assert.equal(calls[0][0],pinnedItem.url);
+  assert.equal(calls[0][1].mode,'no-cors');
+  assert.equal(calls[0][1].credentials,'omit');
+  assert.equal((await P.reachability({},pinnedItem,async()=>{throw Error('failed')})).text,'未确认');
+});

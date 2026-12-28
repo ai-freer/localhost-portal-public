@@ -88,6 +88,43 @@ const PortalServicePresentation = (() => {
     const main=card.querySelector('.service-link');if(main){main.title=v.action+'：'+item.url;main.setAttribute('aria-label',item.name+'，'+v.label+'，'+v.action);}
     const unified=card.querySelector('.unified-open');if(unified)unified.textContent=v.action;
   }
-  return {resolve,decorate,brand,credits};
+  async function reachability(site,item,request=fetch) {
+    if(site.probeServices===false)
+      return {kind:'',text:'未检测',title:'此实例已关闭服务检测'};
+    if(item.nonWeb || !/^https?:\/\//.test(item.url))
+      return {kind:'',text:'未检测',title:'非网页服务，点击名称复制连接串'};
+    const pins=site.serverProbes;
+    const server=site.probeServices===true && typeof item.id==='string' && pins && own(pins,item.id);
+    const unknown=title=>({kind:'unknown',text:'未确认',title});
+    if(server && pins[item.id]!==item.url)
+      return unknown('服务地址已变化，请核对本机探测配置');
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),server?10000:4000);
+    const options={credentials:'omit',cache:'no-store',signal:controller.signal};
+    try {
+      let description='已收到 HTTP 响应';
+      if(server){
+        const response=await request('/service-probe',{
+          ...options,method:'POST',mode:'same-origin',redirect:'error',
+          headers:{'Content-Type':'application/json','X-Portal-Probe':'1'},
+          body:JSON.stringify({id:item.id}),
+        });
+        if(!response.ok) return unknown('本机探测不可用，请核对服务配置和导航服务版本');
+        const {status}=await response.json();
+        if(!Number.isInteger(status) || status<100 || status>599)
+          return unknown('本机未收到 HTTP 响应，请检查网络、证书或服务状态');
+        description='本机服务端收到 HTTP '+status;
+      }else{
+        // An opaque response confirms HTTP reachability without exposing its status.
+        await request(item.url,{...options,mode:'no-cors'});
+      }
+      return {kind:'ok',text:'可达',title:description+'；不代表应用健康或认证成功'};
+    }catch{
+      return unknown(server?'本机探测失败或超时，不能据此断定服务离线':'连接失败、超时或浏览器限制；不能据此断定服务离线');
+    }finally{
+      clearTimeout(timer);
+    }
+  }
+  return {resolve,decorate,brand,credits,reachability};
 })();
 if(typeof module!=='undefined')module.exports=PortalServicePresentation;

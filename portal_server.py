@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Loopback-only static server with an explicit runtime file allowlist."""
 import argparse
+import http.client
 import http.server
+import ssl
 import json
 import os
 import re
@@ -110,11 +112,55 @@ def runtime_snapshot(root, overrides=None):
     return result
 
 
+def probe_target(root, service_id):
+    # Only the instance owner can pin a destination. Editing a bookmark alone
+    # must never grant the server permission to connect to a different URL.
+    site = json.loads(read_runtime_file(root, 'instance.json'))
+    allowed = site.get('serverProbes') if isinstance(site, dict) else None
+    if not isinstance(allowed, dict) or site.get('probeServices') is not True:
+        return None
+    url = allowed.get(service_id)
+    if not isinstance(url, str) or '\\' in url or any(ord(c) <= 32 or ord(c) == 127 for c in url):
+        return None
+    config = json.loads(read_runtime_file(root, 'services.json'))
+    matches = [s for s in config['services'] if isinstance(s, dict) and s.get('id') == service_id]
+    if len(matches) != 1 or matches[0].get('nonWeb') or matches[0].get('url') != url:
+        return None
+    target = urlsplit(url)
+    if (target.scheme not in ('http', 'https') or not target.hostname
+            or target.username is not None or target.port == 0):
+        return None
+    return target
+
+
+def probe_status(target):
+    # Direct GET, no redirects, proxy settings, cookies or forwarded headers.
+    # Some web apps don't support HEAD. Read only the HTTP response headers.
+    path = target.path or '/'
+    if target.query:
+        path += '?' + target.query
+    try:
+        if target.scheme == 'https':
+            conn = http.client.HTTPSConnection(target.hostname, target.port, timeout=7,
+                                               context=ssl.create_default_context())
+        else:
+            conn = http.client.HTTPConnection(target.hostname, target.port, timeout=7)
+        try:
+            conn.request('GET', path, headers={'Connection': 'close'})
+            with conn.getresponse() as response:
+                return response.status
+        finally:
+            conn.close()
+    except (OSError, http.client.HTTPException, ValueError):
+        return None
+
+
 def make_server(root, port, editable=False):
     root = Path(root).resolve()
     write_lock = threading.Lock()
     cli_lock = threading.Lock()
     cli_tabs = {}
+    probe_slots = threading.BoundedSemaphore(4)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_request(self, code='-', size='-'):
@@ -156,7 +202,48 @@ def make_server(root, port, editable=False):
         def cli_host(self):
             return self.headers.get('Host') == f'127.0.0.1:{self.server.server_port}'
 
+        def service_probe(self):
+            host = self.headers.get('Host')
+            port = self.server.server_port
+            if (host not in (f'127.0.0.1:{port}', f'localhost:{port}')
+                    or self.headers.get('Origin') != 'http://' + host
+                    or self.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin'
+                    or self.headers.get('X-Portal-Probe') != '1'
+                    or self.headers.get('Content-Type') != 'application/json'):
+                self.send_error(403)
+                return
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 1024:
+                    raise ValueError('invalid size')
+                payload = json.loads(self.rfile.read(size))
+                if (not isinstance(payload, dict) or set(payload) != {'id'}
+                        or not isinstance(payload['id'], str) or not payload['id'].strip()):
+                    raise ValueError('invalid service ID')
+                target = probe_target(root, payload['id'])
+            except (OSError, ValueError, KeyError, TypeError):
+                self.send_error(400)
+                return
+            if target is None:
+                self.send_error(403)
+                return
+            if not probe_slots.acquire(timeout=1):
+                self.send_error(503)
+                return
+            try:
+                body = json.dumps({'status': probe_status(target)}).encode()
+            finally:
+                probe_slots.release()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_POST(self):
+            if self.path == '/service-probe':
+                return self.service_probe()
             if self.path != '/cli-notify':
                 self.send_error(404)
                 return
