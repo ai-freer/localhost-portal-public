@@ -99,7 +99,8 @@ const PortalServicePresentation = (() => {
     if(server && pins[item.id]!==item.url)
       return unknown('服务地址已变化，请核对本机探测配置');
     const controller=new AbortController();
-    const timer=setTimeout(()=>controller.abort(),server?10000:4000);
+    // Allow the local probe time to connect and report its result.
+    const timer=setTimeout(()=>controller.abort(),server?18000:4000);
     const options={credentials:'omit',cache:'no-store',signal:controller.signal};
     try {
       let description='已收到 HTTP 响应';

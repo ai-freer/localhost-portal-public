@@ -3,12 +3,12 @@
 import argparse
 import http.client
 import http.server
-import ssl
 import json
 import os
 import re
 from pathlib import Path
 from queue import Empty, Full, Queue
+import ssl
 import stat
 import hashlib
 import tempfile
@@ -22,6 +22,7 @@ RUNTIME_FILES = ('index.html', 'bootstrap.js', 'config.js', 'services.js', 'shar
 
 CLI_BROWSERS = {'chrome', 'edge', 'firefox', 'safari', 'other'}
 CLI_ID = re.compile(r'[A-Za-z0-9_-]{32}')
+PROBE_TIMEOUT = 15  # Allow for slow TCP/TLS handshakes on relayed connections.
 OPTIONAL_FILES = {'card-media.json'}
 IMAGE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
                '.webp': 'image/webp', '.avif': 'image/avif'}
@@ -141,10 +142,10 @@ def probe_status(target):
         path += '?' + target.query
     try:
         if target.scheme == 'https':
-            conn = http.client.HTTPSConnection(target.hostname, target.port, timeout=7,
+            conn = http.client.HTTPSConnection(target.hostname, target.port, timeout=PROBE_TIMEOUT,
                                                context=ssl.create_default_context())
         else:
-            conn = http.client.HTTPConnection(target.hostname, target.port, timeout=7)
+            conn = http.client.HTTPConnection(target.hostname, target.port, timeout=PROBE_TIMEOUT)
         try:
             conn.request('GET', path, headers={'Connection': 'close'})
             with conn.getresponse() as response:

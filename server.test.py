@@ -146,7 +146,8 @@ class ServerTests(unittest.TestCase):
                 client.return_value.request.side_effect = failure
                 self.assertEqual(self.post_probe(), (200, {'status': None}))
                 opts = client.call_args.kwargs
-                self.assertGreater(opts['timeout'], 0)
+                self.assertGreaterEqual(opts['timeout'], 10)
+                self.assertLess(opts['timeout'], 18)
                 self.assertTrue(opts['context'].check_hostname)
                 self.assertEqual(opts['context'].verify_mode, ssl.CERT_REQUIRED)
                 client.return_value.close.assert_called_once()
