@@ -37,7 +37,10 @@
     <label for="share-original">原始名称</label><input id="share-original">
     <label for="share-url">分享地址 *</label><input id="share-url" type="url" required placeholder="https://…">
     <div class="formrow"><div><label for="share-category">分类 *</label><input id="share-category" list="share-categories" required><datalist id="share-categories"></datalist></div><div><label for="share-date">日期（可选）</label><input id="share-date" type="date"></div></div>
+    <label for="share-artwork">专属封面线稿键（新增必填）</label>
+    <input id="share-artwork" placeholder="artwork.json 中的专属键">
     <label for="share-aliases">搜索别名（逗号分隔）</label><input id="share-aliases">
+    <div id="share-error" class="form-error" role="alert"></div>
     <div class="formbtns"><button type="button" class="btn-cancel" id="share-cancel">取消</button><button type="submit" class="btn-save">保存</button></div></form>`;
   document.body.append(dialog);
 
@@ -108,8 +111,11 @@
   function openShareEditor(s) {
     editingId = s?.id || null;
     editorSnapshot = JSON.stringify(s);
+    $s('#share-error').textContent='';
     $s('#share-form-title').textContent = s ? '编辑链接' : '添加链接';
     for (const [field,value] of Object.entries({name:s?.name || '', original:s?.originalName || '', url:s?.url || '', category:s?.category || (activeCategory === ALL ? config.categories[0] || '' : activeCategory), date:s?.date || '', aliases:(s?.aliases || []).join(', ')})) $s('#share-'+field).value = value;
+    $s('#share-artwork').value=s?.artwork || '';
+    $s('#share-artwork').required=!s;
     $s('#share-categories').innerHTML = config.categories.map(c => `<option value="${esc(c)}"></option>`).join('');
     dialog.showModal(); $s('#share-name').focus();
   }
@@ -120,11 +126,13 @@
       return;
     }
     const item = {id:editingId || crypto.randomUUID(), name:$s('#share-name').value.trim(), originalName:$s('#share-original').value.trim(), url:$s('#share-url').value.trim(), category:$s('#share-category').value.trim(), date:$s('#share-date').value, aliases:$s('#share-aliases').value.split(/[,，]/).map(s => s.trim()).filter(Boolean)};
+    const artwork=$s('#share-artwork').value.trim();
+    if(artwork || (editingId && config.shares.find(s=>s.id===editingId)?.artwork)) item.artwork=artwork || undefined;
     try {
       await commit({...config, shares:editingId ? config.shares.map(s => s.id === editingId ? {...s,...item} : s) : [...config.shares,item]});
       activeCategory = item.category; query = ''; $s('#share-search').value = '';
       dialog.close(); renderShares(); toast(PortalFileStore.enabled ? '已保存到本地配置' : '已保存到本浏览器；请导出分享以备份');
-    } catch (error) { toast(error.message); }
+    } catch (error) { $s('#share-error').textContent=error.message; }
   };
   $s('#share-cancel').onclick = () => dialog.close();
   $s('#share-add').onclick = () => openShareEditor(null);
@@ -249,10 +257,12 @@
     else if(params.get('space') === 'shares') switchSpace('shares');
     else if(params.get('space') === 'search') showUnified('', false);
   }
-  window.addEventListener('storage', event=>{
+  window.addEventListener('storage', async event=>{
     if(event.storageArea!==localStorage || event.key!==SHARE_KEY) return;
     try {
-      config=validate(event.newValue===null ? PortalInstance.shares : JSON.parse(event.newValue));
+      const next=validate(event.newValue===null ? PortalInstance.shares : JSON.parse(event.newValue));
+      if(!await PortalFileStore.refreshCovers(event,config.shares,next.shares)) return;
+      config=next;
       config.shares=PortalConfig.shareArtwork(config.shares,PortalInstance.shares.shares);
       if (activeCategory !== ALL && !config.categories.includes(activeCategory)) activeCategory = ALL;
       renderShares();

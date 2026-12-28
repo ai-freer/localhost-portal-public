@@ -58,6 +58,8 @@ Uninstalling preserves project files and browser favorites. For changing ports, 
 
 ## Add your own content
 
+Prepare covers before adding services or shared links. Prefer native content or an official service logo, then a generated concept image, then a dedicated SVG drawing. Every new shared link also needs its own SVG fallback. Connection addresses can use the built-in type illustration. A favicon alone is insufficient. Use `services covers` or `shares covers` to check saved cards. See [CLI.md](CLI.md) for the file layout and examples.
+
 You can maintain entries in three ways:
 
 - **Use the CLI:** run `python3 portal_cli.py services list --query workbench` to search the file. Both `services` and `shares` support list, show, add, update, delete, and status. With `filePersistence` enabled and the server started with `--editable`, writes reuse an open Portal tab when available and save to both the instance file and the selected browser profile. Shared links also support deleting empty categories. See the [CLI examples](CLI.md) for commands and conflict handling.
@@ -69,7 +71,7 @@ You can maintain entries in three ways:
 | `instance.json` | Site labels, category icons and colors, sorting rules, and browser storage keys |
 | `services.json` | Service entry points, search aliases, notes, and non-web connection strings |
 | `shares.json` | Reports and other shared resources, dates, and artwork references |
-| `artwork.json` | SVG line drawings for shared entries |
+| `artwork.json` | SVG drawings for services and shared links |
 
 For example, add an entry like this to the `services` array in `services.json`, then replace the example address with your own:
 
@@ -107,7 +109,7 @@ The repository includes a [portal-maintainer Skill](skills/portal-maintainer/SKI
 Work in the Personal Portal project directory I specify.
 First read AGENTS.md and skills/portal-maintainer/SKILL.md, and consult the other documentation as needed.
 Task: start the portal and add the links below to appropriate spaces and categories.
-Preserve existing content and check for browser edits that have not been exported; draw matching line artwork for new shared links.
+Preserve existing content and check for browser edits that have not been exported; prepare covers for both spaces before adding entries and include dedicated SVG fallbacks for shared links.
 Modify only this instance. Do not install autostart or publish the site unless I ask.
 Project directory: insert my project directory
 Links: insert titles, full URLs, purposes, and optional categories, dates, or aliases

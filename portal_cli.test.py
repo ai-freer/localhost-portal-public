@@ -62,6 +62,79 @@ class BridgeTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, '浏览器未接收请求'):
                 portal_cli.browser_request(self.origin, {'action': 'status'}, None, 0.05)
 
+    def test_old_tab_cannot_receive_cover_sensitive_write(self):
+        def visit(url):
+            port, ticket = urlsplit(url).fragment.removeprefix('portal-cli=').split('.')
+            endpoint = f'http://127.0.0.1:{port}/claim/{ticket}'
+            with self.assertRaises(HTTPError) as error:
+                portal_cli.LOCAL_HTTP.open(Request(endpoint, data=b'', headers={'Origin': self.origin}), timeout=2)
+            self.assertEqual(error.exception.code, 409)
+
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            with patch.object(portal_cli, 'open_portal', side_effect=lambda url, _: worker.submit(visit, url)):
+                with self.assertRaisesRegex(RuntimeError, '刷新'):
+                    portal_cli.browser_request(self.origin, {'action': 'add'}, None, 5)
+
+
+class CoverTest(unittest.TestCase):
+    url = 'https://example.com/one?p=1#chart'
+
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.write('artwork', {'lab': '<circle cx="20" cy="20" r="10"/>', 'empty': ' '})
+        for space in ('services', 'shares'):
+            self.write(space, {space: []})
+
+    def write(self, name, obj):
+        (self.root / (name + '.json')).write_text(json.dumps(obj))
+
+    def check(self, space='services', **kwargs):
+        portal_cli.preflight_add(self.root, space, {'url': self.url, **kwargs})
+
+    def test_missing_cover_stops_before_network_or_browser(self):
+        args = ['portal_cli.py', '--directory', str(self.root), 'services', 'add',
+                '--name', 'Demo', '--category', '工具', '--url', self.url, '--emoji', '📌']
+        with patch('sys.argv', args), patch('sys.stderr'), patch.object(portal_cli, 'find_favicon') as icon, \
+                patch.object(portal_cli, 'read_portal') as network, self.assertRaises(SystemExit) as error:
+            portal_cli.main()
+        self.assertNotEqual(error.exception.code, 0)
+        network.assert_not_called()
+        icon.assert_not_called()
+
+    def test_full_url_local_assets_and_non_web(self):
+        self.check(nonWeb=True)
+        file = 'assets/card-media/chart.png'
+        image = self.root / file
+        image.parent.mkdir(parents=True)
+        image.write_bytes(FaviconTest.png)
+        for entry in ({'level': 1, 'file': file}, {'brand': {'file': file}},
+                      {'service': {'role': 'endpoint', 'kind': 'model'}}):
+            self.write('card-media', {'services': {self.url: entry}})
+            self.check()
+        for records in ({self.url: {'brand': {'file': file, 'iconOnly': True}}},
+                        {self.url.split('#')[0]: {'file': file}},
+                        *({self.url: {'file': path}} for path in
+                          ['assets/favicons/a.png', 'assets/../a.png', 'assets/absent.jpg', 'https://example.com/a.png'])):
+            self.write('card-media', {'services': records})
+            with self.assertRaisesRegex(ValueError, '封面'):
+                self.check()
+
+    def test_shares_require_their_own_svg_even_with_an_image(self):
+        self.check(artwork='lab')
+        self.check('shares', artwork='lab')
+        self.write('card-media', {'shares': {self.url: {'level': 1, 'file': 'assets/chart.png'}}})
+        for key in [None, '', 'missing', 'empty']:
+            with self.assertRaisesRegex(ValueError, 'SVG'):
+                self.check('shares', artwork=key)
+        self.write('services', {'services': [{'artwork': 'lab'}]})
+        with self.assertRaisesRegex(ValueError, '独立'):
+            self.check('shares', artwork='lab')
+        with patch('sys.stderr'), self.assertRaises(SystemExit):
+            portal_cli.setup_parser().parse_args(['shares', 'add', '--name', 'Demo',
+                                                  '--category', '资料', '--url', self.url])
+
 
 class FaviconTest(unittest.TestCase):
     png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=')

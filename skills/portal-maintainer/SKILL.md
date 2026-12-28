@@ -1,6 +1,6 @@
 ---
 name: portal-maintainer
-description: 维护 Personal Portal 实例的服务、分享、分类和卡片素材，使用 Portal CLI 同步项目配置与浏览器收藏，或按明确请求设置 Chrome Site Search 和 macOS 自启动。适用于具有 instance.json、services.json、shares.json、artwork.json 的导航项目。
+description: 维护 Personal Portal 实例的服务、分享、分类和卡片素材。新增服务或分享时先按三级规范准备封面，再用 Portal CLI 同步项目配置与浏览器收藏。按明确请求设置 Chrome Site Search 和 macOS 自启动。适用于具有 instance.json、services.json、shares.json、artwork.json 的导航项目。
 ---
 
 # Personal Portal 维护
@@ -22,18 +22,21 @@ description: 维护 Personal Portal 实例的服务、分享、分类和卡片�
 
 ## 2. 维护条目和分类
 
+**新增服务和分享卡片都必须有封面。** 使用 CLI、页面表单、手改文件或批量导入时都要逐卡执行。缺少合格封面时暂停该条新增，说明缺什么，禁止换入口绕过检查或先保存白卡。已有缺图条目保留，纯文字修改不换图。
+
 1. **归入正确空间。** 服务空间收应用入口和确实需要复制的连接地址。分享空间收报告、资料和分享网页。发现监听端口时先确认用途，清理现有条目前核对目标及删除授权。新增内容使用用户给定地址，日期未知留空。
-2. **查重并准备分类。** 用完整 URL 查重，保留原始查询参数和锚点。编辑保留条目 ID、自定义字段和其他记录。优先复用分类，分类主题在 `instance.json` 配置。分享分类顺序在 `shares.json` 维护。
-3. **用 CLI 同步。** 实例提供 CLI 且启用本机文件写入时，优先用 `list` 或 `show` 查询项目文件，用 `status` 对照浏览器收藏，再做增删改。CLI 优先在已打开的 Portal 标签页后台执行，必要时打开标签页。`inSync` 确认保存结果，`browserTab` 显示是否复用。删除空分享分类用 `shares delete-category "分类名"`，随后核对分类消失、条目数一致。
-4. **处理差异或旧实例。** 保存冲突或回传超时先用 `status` 核对。网页直存模式也会检查文件版本。只有浏览器存储的旧实例按 ID 和 URL 核对文件与收藏，保留浏览器删除、自定义字段和无关条目。确认合并范围后再导入，无法判断冲突时保留双方版本。遵守实例的备份路径约定，保持服务与分享独立，保留现有存储键和配置版本。
+2. **查重并准备分类。** 优先用 `list` 或 `show` 查项目文件，用 `status` 对照浏览器收藏。按空间和完整 URL 查重，保留查询参数和锚点。编辑保留条目 ID、自定义字段和其他记录。优先复用分类，分类主题在 `instance.json` 配置。分享分类顺序在 `shares.json` 维护。
+3. **先备封面。** 新增前读 [选图流程](references/card-visual-curation.md) 和 [视觉规范](../../SHARE_CARD_STYLE.md)，按下节备齐素材、映射和所需的 SVG。改 URL 时也要先核对新地址的配图。
+4. **用 CLI 同步。** 实例提供 CLI 且启用本机文件写入时，优先用 [CLI](../../CLI.md) 增删改。执行 `services add` 或 `shares add` 后核对 `cover` 与选图一致，再查 `inSync` 确认文件与收藏同步。用 `services covers` 或 `shares covers` 只读复核对应空间，新条目不得出现在 `missing`。`browserTab` 显示是否复用了已打开的 Portal 标签页。删除空分享分类用 `shares delete-category "分类名"`，随后核对分类消失、条目数一致。
+5. **处理差异或旧实例。** 保存冲突或回传超时先用 `status` 核对。网页直存模式也会检查文件版本。只有浏览器存储的旧实例按 ID 和 URL 核对文件与收藏，保留浏览器删除、自定义字段和无关条目。确认合并范围后再导入，无法判断冲突时保留双方版本。遵守实例的备份路径约定，保持服务与分享独立，保留现有存储键和配置版本。
 
 服务与分享分别备份。完整恢复还需要 `instance.json`、`artwork.json` 以及使用中的可选素材和配图映射。
 
 ## 3. 维护卡片素材
 
-- **网页服务图标。** CLI 新增网页服务会尝试站点自己的 favicon，将可用图标缓存为实例内的 PNG。获取或显示失败沿用默认图标，已配置的品牌图标优先。纯连接地址沿用现有复制动作、用途标签与类型图标。
-- **卡片配图。** 新分享准备独立稳定 artwork 键与 SVG 兜底。选择或更新底图前读 [选图流程](references/card-visual-curation.md)，按原生内容、概念封面、SVG 的顺序选用，保留用户认可的素材。新增单张卡片沿用全站密度、配色和裁切规则；纯文字改动保留原图。
-- **实例边界。** 卡片图片和 favicon 保存在实例 `assets/`。原生卡片配图在 `card-media.json` 中按空间和完整 URL 关联。完整尺寸、裁切、显色及失败回退规则查 [SHARE_CARD_STYLE.md](../../SHARE_CARD_STYLE.md)。
+1. **Level 1 原生内容优先。** 实看目标页面或原始素材，试裁核心内容，原生图片标记 `"level": 1`。服务也可用完整官方品牌图。CLI 会尝试缓存站点 favicon。favicon、emoji、`brand.iconOnly` 小图标都不能充当封面。
+2. **Level 2 概念封面。** 原生内容不适用时，依据可靠内容在授权范围内生成，标记 `"level": 2, "type": "generated"`。两级栅格图均保存在实例 `assets/`，在 `card-media.json` 的 `services` 或 `shares` 下按完整 URL 映射，记录层级和来源。
+3. **Level 3 专属线稿。** 前两级不可用时，给网页服务或分享绘制主题 SVG。先写入 `artwork.json`，再用 `--artwork` 引用独立稳定的键。**每条新分享即使有主图也必须带专属 SVG 兜底。** 纯连接地址使用对应服务类型的 SVG、用途标签与复制地址操作。空图、通用占位图和运行时白卡均不合格。
 
 ## 4. 管理本地入口
 
@@ -43,6 +46,6 @@ description: 维护 Personal Portal 实例的服务、分享、分类和卡片�
 
 ## 5. 验证与交付
 
-- 条目修改后核对目标 URL、分类、搜索、保存及刷新。配图或图标变动实看桌面、手机的深浅主题及缺图回退。
-- 按改动运行相应测试。配置用 `node --test config.test.cjs`，CLI 用 `python3 -B portal_cli.test.py`，服务和自启动用 `python3 -B server.test.py` 与 `python3 -B autostart.test.py`，服务图标用 `node --test service-presentation.test.cjs`。公版按仓库规则运行发布隐私检查。
+- 刷新后核对目标 URL、分类、保存、网格和全局搜索。新增或换图必须实看桌面 1440×1000 和手机 390×844 的深浅主题截图，检查原图露出、文字与操作区、加载失败回退。修正后重拍。缺图或验收未完成时明确报告，不能仅凭 `cover` 或 `inSync` 宣告完成。
+- 按改动运行相应测试。配置与配图用 `node --test config.test.cjs card-media.test.cjs`，CLI 用 `python3 -B portal_cli.test.py`，服务和自启动用 `python3 -B server.test.py` 与 `python3 -B autostart.test.py`，服务图标用 `node --test service-presentation.test.cjs`。公版按仓库规则运行发布隐私检查。
 - 说明实例、改动文件、文件与收藏的同步状态，以及实际完成的验收。无法验证浏览器时明确标记。框架本地提交、实例同步与发布分别报告。

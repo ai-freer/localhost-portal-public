@@ -57,8 +57,9 @@
 .share-illustration svg{transform:none;stroke-width:1.05}.share-illustration .art-detail{stroke-width:.75;opacity:.64}
 @media(prefers-color-scheme:dark){.share-illustration{opacity:.32}}
 @media(max-width:460px){.share-illustration{width:128px;height:78px;right:14px}}
+.form-error:not(:empty){margin-top:12px;color:var(--text);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 </style>
-<link rel="stylesheet" href="card-media.css?v=0.3.3-card-visuals">
+<link rel="stylesheet" href="card-media.css?v=0.3.7-covers">
 </head>
 <body>
 <div class="global-navbar"><nav class="global-nav-inner" aria-label="全局导航"><a class="brand" href="./" aria-label="本地导航，返回首页"><span class="brand-mark" aria-hidden="true">⌘</span> 本地导航</a><div class="search global-search" role="search"><span class="icon" aria-hidden="true"></span><input id="unified-input" type="search" aria-label="全局搜索服务与分享链接" placeholder="全局搜索服务、分享链接、英文别名…" autocomplete="off" disabled><kbd>⌘ K</kbd></div></nav></div>
@@ -81,12 +82,15 @@
     <div><label for="f-category">分类</label><select id="f-category"></select></div>
     <div><label for="f-emoji">图标 emoji</label><input id="f-emoji" placeholder="📌"></div>
   </div>
+  <label for="f-artwork">封面线稿键（已有主图或连接地址可留空）</label>
+  <input id="f-artwork" placeholder="artwork.json 中的专属键">
   <label for="f-note">备注</label>
   <textarea id="f-note" rows="2" placeholder="这是什么服务、有什么用"></textarea>
   <div class="formrow" style="margin-top:10px">
     <div><label><input type="checkbox" id="f-tunnel"> SSH 隧道到 VPS</label></div>
     <div><label><input type="checkbox" id="f-nonweb"> 非网页服务</label></div>
   </div>
+  <div id="service-error" class="form-error" role="alert"></div>
   <div class="formbtns">
     <button type="button" class="btn-cancel" id="btn-cancel">取消</button>
     <button type="submit" class="btn-save">保存</button>
@@ -96,6 +100,8 @@
 
 
 <script src="config.js?v=0.3.5-cli-tabs"></script>
-<script src="bootstrap.js?v=0.3.6-service-links"></script>
+<script src="card-media.js?v=0.3.7-covers"></script>
+<script src="service-presentation.js?v=0.3.5-cli-tabs"></script>
+<script src="bootstrap.js?v=0.3.7-covers"></script>
 </body>
 </html>

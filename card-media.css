@@ -5,7 +5,10 @@
 .card-media-layer{position:absolute;inset:0;z-index:-2;overflow:hidden;border-radius:inherit;pointer-events:none}
 .card-media-image{position:absolute;right:0;top:0;width:69%;height:100%;object-fit:cover;opacity:.94;mask-image:linear-gradient(90deg,transparent,#000 28%)}
 .card-media-veil{position:absolute;inset:0;background:linear-gradient(90deg,rgba(var(--card-panel-rgb),1) 0%,rgba(var(--card-panel-rgb),.97) 27%,rgba(var(--card-panel-rgb),.85) 43%,rgba(var(--card-panel-rgb),.56) 65%,rgba(var(--card-panel-rgb),.08) 85%),linear-gradient(0deg,rgba(var(--card-panel-rgb),1) 0%,rgba(var(--card-panel-rgb),.95) 19%,rgba(var(--card-panel-rgb),.18) 38%,transparent 57%)}
-.has-card-media .share-illustration{visibility:hidden}
+.service-illustrated{isolation:isolate}
+/* Leave room for the reachability badge above service line art. */
+.service-illustrated:not(.unified-card) .share-illustration{top:23px;height:72px}
+.has-service-brand .share-illustration,.has-card-media .share-illustration{visibility:hidden}
 .has-card-media h3,.has-card-media .name{width:fit-content;max-width:var(--card-media-text-width,76%);background:none;box-shadow:none;text-shadow:0 1px 5px rgba(var(--card-panel-rgb),.9)}
 .has-card-media .share-original,.has-card-media .note{width:fit-content;max-width:var(--card-media-text-width,72%);background:none;box-shadow:none;text-shadow:0 1px 5px rgba(var(--card-panel-rgb),.85)}
 .has-card-media .connection,.has-card-media .share-meta{background:rgba(var(--card-panel-rgb),.85);border-radius:4px}

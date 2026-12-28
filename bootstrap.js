@@ -14,14 +14,18 @@
     // Only inert local SVG drawing elements are allowed in instance artwork.
     const tags = new Set(['path','rect','circle','ellipse','line','polyline','polygon','g']);
     const attrs = new Set(['d','x','y','x1','x2','y1','y2','width','height','rx','ry','r','cx','cy','points','class','fill','stroke','stroke-width','stroke-dasharray','stroke-linecap','stroke-linejoin','opacity','transform']);
-    for (const drawing of Object.values(artwork)) {
-      if (typeof drawing !== 'string') throw new Error('配图必须是 SVG 图形片段');
-      const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${drawing}</svg>`, 'image/svg+xml');
-      if (doc.querySelector('parsererror') || /<!|<\?/.test(drawing)) throw new Error('配图 SVG 无效');
-      for (const el of doc.documentElement.querySelectorAll('*')) {
-        if (!tags.has(el.localName) || [...el.attributes].some(a=>!attrs.has(a.name) || /url\s*\(/i.test(a.value))) throw new Error('配图只能包含本地静态线稿');
+    function validateDrawings(artwork) {
+      if(!artwork || typeof artwork!=='object' || Array.isArray(artwork)) throw new Error('artwork.json 必须是对象');
+      for (const drawing of Object.values(artwork)) {
+        if (typeof drawing !== 'string') throw new Error('配图必须是 SVG 图形片段');
+        const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${drawing}</svg>`, 'image/svg+xml');
+        if (doc.querySelector('parsererror') || /<!|<\?/.test(drawing)) throw new Error('配图 SVG 无效');
+        for (const el of doc.documentElement.querySelectorAll('*')) {
+          if (!tags.has(el.localName) || [...el.attributes].some(a=>!attrs.has(a.name) || /url\s*\(/i.test(a.value))) throw new Error('配图只能包含本地静态线稿');
+        }
       }
     }
+    validateDrawings(artwork);
     let cardMedia = {};
     try { cardMedia = await json('card-media.json'); } catch { /* Optional imagery must never prevent navigation. */ }
     window.PortalInstance = {site, services, shares, artwork, cardMedia};
@@ -45,25 +49,78 @@
       if (!response.ok) throw new Error('写入本地配置失败，未保存修改');
     }
 
+    async function coverAssets() {
+      const drawings=await json('artwork.json');
+      validateDrawings(drawings);
+      const response=await fetch('card-media.json',{cache:'no-store'});
+      if(!response.ok && response.status!==404) throw new Error('无法读取封面配置');
+      const mapping=response.ok ? await response.json() : {};
+      return {artwork:drawings,cardMedia:mapping};
+    }
+    async function checkCovers(kind,items,targets,assets) {
+      const other=kind==='services' ? 'shares' : 'services';
+      const otherItems=PortalConfig.loadSaved(localStorage,site.storage[other],PortalInstance[other],PortalConfig[other])[other];
+      const all=[...items,...otherItems];
+      const checks=[];
+      for(const item of targets){
+        try {
+          const cover=await PortalCardMedia.checkCover(assets.cardMedia,kind,item,all,assets.artwork,PortalServicePresentation);
+          checks.push({id:item.id,name:item.name,cover});
+        } catch(error) {
+          checks.push({id:item.id,name:item.name,error:error.message});
+        }
+      }
+      return checks;
+    }
+    async function requireCovers(kind,before,next,assets) {
+      const targets=PortalCardMedia.changed(before[kind],next[kind]);
+      if(!targets.length) return;
+      assets ??= await coverAssets();
+      const checks=await checkCovers(kind,next[kind],targets,assets);
+      const failed=checks.find(check=>check.error);
+      if(failed) throw new Error(failed.name+'：'+failed.error);
+      // Reused tabs may predate the freshly prepared media and SVG files.
+      Object.assign(PortalInstance,assets);
+      return checks[0].cover;
+    }
+
     window.PortalFileStore = {
       enabled: site.filePersistence === true,
-      async save(kind, before, next, checkBrowser) {
-        if (!this.enabled) return;
+      async refreshCovers(event,previous,next) {
+        // A different tab saved new artwork. Never replace a newer storage event.
+        if(!event.isTrusted || !event.newValue) return true;
+        if(!PortalCardMedia.changed(previous,next).length) return true;
+        try {
+          const assets=await coverAssets();
+          if(localStorage.getItem(event.key)!==event.newValue) return false;
+          Object.assign(PortalInstance,assets);
+        } catch { /* Retain the last usable images if the optional files are offline. */ }
+        return localStorage.getItem(event.key)===event.newValue;
+      },
+      async save(kind, before, next, checkBrowser, assets) {
+        if(!checkBrowser){
+          const raw=localStorage.getItem(site.storage[kind]);
+          checkBrowser=()=>{
+            if(localStorage.getItem(site.storage[kind])!==raw) throw new Error('浏览器收藏刚被修改，请重试');
+          };
+        }
+        const cover=await requireCovers(kind,before,next,assets);
+        if (!this.enabled) { checkBrowser(); return; }
         const original = await readConfig(kind);
         if (!original.revision) throw new Error('本地保存服务不可用，未保存修改');
         const current = PortalConfig.comparable(kind, original.data, original.data);
         const baseline = PortalConfig.comparable(kind, before, original.data);
         if (stable(current) !== stable(baseline)) throw new Error('配置文件与浏览器收藏不一致，请先用 status 核对并合并');
         const body = JSON.stringify(PortalConfig[kind](next),null,2)+'\n';
-        checkBrowser?.();
+        checkBrowser();
         await writeConfig(kind, body, original.revision);
-        return async () => {
+        return {cover,rollback:async () => {
           // Roll back only while the file still contains this exact write.
           const bytes = new TextEncoder().encode(body);
           const digest = await crypto.subtle.digest('SHA-256', bytes);
           const revision = Array.from(new Uint8Array(digest), n=>n.toString(16).padStart(2,'0')).join('');
           await writeConfig(kind, original.body, revision);
-        };
+        }};
       }
     };
 
@@ -95,6 +152,7 @@
       const endpoint = 'http://127.0.0.1:'+port;
       const request = (action, body) => fetch(endpoint+'/'+action+'/'+ticket, {
         method:'POST', credentials:'omit', redirect:'error', body,
+        headers:{Accept:'application/vnd.portal.cover+json'},
       });
       const claim = await request('claim');
       if (claim.status === 409) return; // Another tab in this profile already accepted it.
@@ -112,12 +170,18 @@
         const onDisk = PortalConfig.comparable(kind, file, file);
         const inSync = stable(online) === stable(onDisk);
         let data;
-        if (command.action === 'status') {
+        if (command.action === 'covers') {
+          const checks=await checkCovers(kind,before[kind],before[kind],await coverAssets());
+          const missing=checks.filter(check=>check.error);
+          data={space:kind,inSync,total:checks.length,covered:checks.length-missing.length,missing};
+        } else if (command.action === 'status') {
           data = {space:kind, inSync, browserSaved:raw !== null, ...PortalConfig.configDiff(kind, onDisk, online, stable)};
         } else {
           if (!PortalFileStore.enabled) throw new Error('实例未启用文件写入，未修改收藏');
           if (!inSync) throw new Error('配置文件与浏览器收藏不一致，请先用 status 核对并合并');
-          const currentArtwork = kind === 'shares' ? await json('artwork.json') : artwork;
+          const needsArtwork=command.action==='add' || command.changes?.artwork!==undefined;
+          const assets=needsArtwork ? await coverAssets() : null;
+          const currentArtwork=assets?.artwork || PortalInstance.artwork;
           const {next,item,category} = PortalConfig.applyCommand(kind, before, command, currentArtwork);
           if (kind === 'services' && command.action === 'add' && !item.nonWeb) {
             const file = await cacheCliFavicon(command.favicon,request);
@@ -126,7 +190,7 @@
           const checkBrowser = () => {
             if (localStorage.getItem(site.storage[kind]) !== raw) throw new Error('浏览器收藏刚被修改，请重试');
           };
-          const rollback = await PortalFileStore.save(kind, before, next, checkBrowser);
+          const {rollback,cover} = await PortalFileStore.save(kind, before, next, checkBrowser, assets);
           const updated = JSON.stringify(next);
           try {
             checkBrowser();
@@ -141,7 +205,7 @@
           window.dispatchEvent(new StorageEvent('storage', {
             key:site.storage[kind], oldValue:raw, newValue:updated, storageArea:localStorage,
           }));
-          data = {space:kind, action:command.action, inSync:true, entry:item, category};
+          data = {space:kind, action:command.action, inSync:true, entry:item, category, cover};
         }
         result = {ok:true,data:{...data,browserTab}};
       } catch (error) {
@@ -149,7 +213,7 @@
       }
       const finish = await request('finish',JSON.stringify(result));
       if (!finish.ok) throw new Error('CLI 未收到结果');
-      return result.ok ? (command.action === 'status' ? 'CLI 已核对浏览器收藏' : 'CLI 已同步本地配置与浏览器收藏') : 'CLI：'+result.error;
+      return result.ok ? (['status','covers'].includes(command.action) ? 'CLI 已完成检查' : 'CLI 已同步本地配置与浏览器收藏') : 'CLI：'+result.error;
     }
     const bridge = cliOrigin && /^#portal-cli=(\d{1,5})\.([A-Za-z0-9_-]{32})$/.exec(location.hash);
     async function subscribeCli() {
@@ -220,12 +284,10 @@
     document.querySelector('.workspace .subtitle').textContent = site.servicesSubtitle || '';
     document.querySelector('#quick-url').textContent = new URL('./', location.href).href + '?q=%s';
     document.querySelector('#quick-example').textContent = site.quickExample || '示例';
-    for (const src of ['card-media.js','service-presentation.js','visuals.js','services.js','shares.js']) {
+    for (const src of ['visuals.js','services.js','shares.js']) {
       await new Promise((resolve,reject)=>{
         const script = document.createElement('script');
-        const version = src === 'services.js' ? '0.3.6-service-links'
-          : ['service-presentation.js','shares.js'].includes(src) ? '0.3.5-cli-tabs' : '0.3.3-card-visuals';
-        script.src = src + '?v=' + version;
+        script.src = src + '?v=0.3.7-covers';
         script.onload=resolve; script.onerror=()=>reject(new Error(`无法加载 ${src}`));
         document.body.append(script);
       });

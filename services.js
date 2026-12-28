@@ -117,6 +117,7 @@ function openEditor(s, prefill){
   cancelJump();
   editId = s ? s.id : null;
   editorSnapshot = JSON.stringify(s);
+  $('#service-error').textContent = '';
   $('#form-title').textContent = s ? '编辑服务' : '添加服务';
   const catSel = $('#f-category');
   catSel.innerHTML = '';
@@ -126,6 +127,7 @@ function openEditor(s, prefill){
   $('#f-url').value = s?s.url:(prefill && /^https?:\/\//.test(prefill)?prefill:'');
   $('#f-category').value = s?s.category:'其他';
   $('#f-emoji').value = s?(s.emoji||''):'📌';
+  $('#f-artwork').value = s?.artwork || '';
   $('#f-note').value = s?(s.note||''):'';
   $('#f-tunnel').checked = !!s?.tunnel;
   $('#f-nonweb').checked = !!s?.nonWeb;
@@ -152,10 +154,12 @@ async function saveFromForm(){
     tunnel: $('#f-tunnel').checked,
     nonWeb: $('#f-nonweb').checked
   };
+  const artwork=$('#f-artwork').value.trim();
+  if(artwork || (editId && services.find(s=>s.id===editId)?.artwork)) obj.artwork=artwork || undefined;
   try { PortalConfig.services({services:[...services.filter(s=>s.id!==editId), obj]}); }
   catch(error) { toast(error.message); return; }
   const next = editId ? services.map(s=>s.id===editId ? {...s,...obj} : s) : [...services,obj];
-  try { await persist(next); } catch(error) { toast(error.message); return; }
+  try { await persist(next); } catch(error) { $('#service-error').textContent=error.message; return; }
   $('#editor').close();
   render();
   toast(PortalFileStore.enabled ? '已保存到本地配置' : '已保存到本浏览器；请导出配置以备份');
@@ -224,10 +228,11 @@ const servicesReady = (async function init(){
   services = (await loadServices()).map(withDefaults);
   render();
 })();
-window.addEventListener('storage', event=>{
+window.addEventListener('storage', async event=>{
   if(event.storageArea!==localStorage || event.key!==STORE_KEY) return;
   try {
     const data=event.newValue===null ? PortalConfig.services(PortalInstance.services) : PortalConfig.services(JSON.parse(event.newValue));
+    if(!await PortalFileStore.refreshCovers(event,services,data.services)) return;
     cfgVersion=data.version || 1;
     services=data.services.map(withDefaults);
     render();

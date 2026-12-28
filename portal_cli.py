@@ -14,6 +14,7 @@ from urllib.request import build_opener, ProxyHandler, Request
 import webbrowser
 
 from portal_favicon import cache_png, find_favicon
+from portal_server import is_image_path, read_runtime_file
 
 
 ROOT = Path(__file__).resolve().parent
@@ -23,6 +24,53 @@ LOCAL_HTTP = build_opener(ProxyHandler({}))
 def read_portal(origin, name):
     with LOCAL_HTTP.open(f'{origin}/{name}', timeout=5) as response:
         return response.read(), response.headers
+
+
+def preflight_add(root, space, changes):
+    """Reject incomplete preparations before site requests or browser writes.
+
+    The browser performs the authoritative rendering checks on the current files.
+    """
+    art = changes.get('artwork')
+    if space == 'shares' or art is not None:
+        drawings = json.loads(read_runtime_file(root, 'artwork.json'))
+        drawing = drawings.get(art) if isinstance(drawings, dict) else None
+        if not art or not art.strip() or not isinstance(drawing, str) or not drawing.strip():
+            raise ValueError('缺少专属 SVG 封面，请准备 artwork.json 并使用 --artwork 指定有效键')
+        for kind in ('services', 'shares'):
+            entries = json.loads(read_runtime_file(root, kind + '.json'))[kind]
+            if any(item.get('artwork') == art for item in entries):
+                raise ValueError('封面 artwork 键已被其他卡片使用，请准备独立线稿')
+    try:
+        mapping = json.loads(read_runtime_file(root, 'card-media.json'))
+    except FileNotFoundError:
+        mapping = {}
+    entries = mapping.get(space, {}) if isinstance(mapping, dict) else None
+    entry = entries.get(changes['url'].strip(), {}) if isinstance(entries, dict) else None
+    if not isinstance(entry, dict):
+        raise ValueError('封面配置错误，请检查 card-media.json')
+    brand = entry.get('brand') if space == 'services' else None
+    service = entry.get('service')
+    if isinstance(brand, dict) and brand.get('iconOnly') is not True:
+        files = [brand.get('file')]
+        if 'darkFile' in brand:
+            files.append(brand['darkFile'])
+    elif space == 'services' and (changes.get('nonWeb') or
+                                 isinstance(service, dict) and service.get('role') == 'endpoint'):
+        return
+    elif 'file' in entry:
+        files = [entry['file']]
+    elif art:
+        return
+    else:
+        raise ValueError('缺少封面。请先按完整 URL 在 card-media.json 配图，或用 --artwork 指定专属线稿。favicon 和 emoji 不算封面')
+    for name in files:
+        if not isinstance(name, str) or not is_image_path(name) or name.lower().startswith('assets/favicons/'):
+            raise ValueError('封面必须是 assets 下的本地图片，不能使用 favicon')
+        try:
+            read_runtime_file(root, name)
+        except (OSError, ValueError) as error:
+            raise ValueError('封面文件缺失、为空或路径无效，请检查 card-media.json') from error
 
 
 def open_portal(url, browser):
@@ -71,6 +119,11 @@ def browser_request(origin, command, browser, timeout, asset_root=None):
 
             if action == 'claim' and not claimed and self.headers.get('Content-Length', '0') == '0':
                 claimed = True
+                # Never hand a write to an already-open tab running pre-cover code.
+                if command['action'] in ('add', 'update', 'covers') and self.headers.get('Accept') != 'application/vnd.portal.cover+json':
+                    result = {'ok': False, 'error': '旧版标签页不支持封面检查，请刷新 Portal 后重试，未写入'}
+                    self.send_error(409)
+                    return
                 self.reply(command)
                 return
             if action == 'favicon' and claimed and result is None and asset_root and command.get('favicon'):
@@ -149,6 +202,7 @@ def setup_parser():
         listing = commands.add_parser('list', help='列出项目文件中的条目')
         listing.add_argument('--query', help='按名称、URL、分类、别名或说明筛选')
         commands.add_parser('show', help='按 ID 或完整 URL 查项目文件').add_argument('target')
+        commands.add_parser('covers', help='只读检查当前浏览器收藏的封面，列出缺图或无效素材')
         commands.add_parser('status', help='对照项目文件和当前浏览器，报告差异')
         commands.add_parser('delete', help='按 ID 或完整 URL 删除').add_argument('target')
         if space == 'shares':
@@ -163,6 +217,10 @@ def setup_parser():
             aliases = form.add_mutually_exclusive_group()
             aliases.add_argument('--alias', dest='aliases', action='append', help='可重复，替换整组别名')
             aliases.add_argument('--clear-aliases', dest='aliases', action='store_const', const=[])
+            artwork = form.add_mutually_exclusive_group(required=space == 'shares' and action == 'add')
+            artwork.add_argument('--artwork', help='artwork.json 中的专属线稿键，新增分享必填，网页服务可用作三级封面')
+            if action == 'update':
+                artwork.add_argument('--clear-artwork', dest='artwork', action='store_const', const='')
             if space == 'services':
                 form.add_argument('--note')
                 form.add_argument('--emoji')
@@ -175,9 +233,6 @@ def setup_parser():
             else:
                 form.add_argument('--original-name', dest='originalName')
                 form.add_argument('--date')
-                artwork = form.add_mutually_exclusive_group()
-                artwork.add_argument('--artwork', help='实例 artwork.json 中已有的配图键')
-                artwork.add_argument('--clear-artwork', dest='artwork', action='store_const', const='')
     return parser
 
 
@@ -202,6 +257,13 @@ def main():
                 result = [item for item in entries if any(query in str(value).casefold()
                           for value in [*(item.get(k, '') for k in fields), *item.get('aliases', [])])]
         else:
+            field_names = ('name', 'url', 'category', 'aliases', 'note', 'emoji', 'tunnel',
+                           'nonWeb', 'originalName', 'date', 'artwork')
+            changes = {key: getattr(args, key) for key in field_names if getattr(args, key, None) is not None}
+            if args.action == 'add':
+                preflight_add(root, args.space, changes)
+            if args.action == 'update' and not changes:
+                raise RuntimeError('请至少指定一个要修改的字段')
             origin = f'http://127.0.0.1:{args.port}'
             instance, _ = read_portal(origin, 'instance.json')
             if instance != (root / 'instance.json').read_bytes():
@@ -213,14 +275,9 @@ def main():
             config, headers = read_portal(origin, filename)
             if config != (root / filename).read_bytes():
                 raise RuntimeError('指定端口的配置文件与实例目录不一致，或刚被修改，请核对后重试')
-            if args.action != 'status':
+            if args.action not in ('status', 'covers'):
                 if not json.loads(instance).get('filePersistence') or not headers.get('ETag'):
                     raise RuntimeError('增删改需要启用 filePersistence 并以 --editable 启动 Portal')
-            field_names = ('name', 'url', 'category', 'aliases', 'note', 'emoji', 'tunnel',
-                           'nonWeb', 'originalName', 'date', 'artwork')
-            changes = {key: getattr(args, key) for key in field_names if getattr(args, key, None) is not None}
-            if args.action == 'update' and not changes:
-                raise RuntimeError('请至少指定一个要修改的字段')
             command = {
                 'space': args.space, 'action': args.action, 'target': getattr(args, 'target', None),
                 'changes': changes, 'id': secrets.token_hex(16),
@@ -229,6 +286,8 @@ def main():
                 command['favicon'] = find_favicon(args.url.strip())
             result = browser_request(origin, command, args.browser, args.timeout, asset_root=root)
         print(json.dumps(result, ensure_ascii=False, indent=2))
+        if args.action == 'covers' and result['missing']:
+            parser.exit(1)
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.CalledProcessError, webbrowser.Error) as error:
         parser.exit(1, f'Portal CLI：{error}\n')
 

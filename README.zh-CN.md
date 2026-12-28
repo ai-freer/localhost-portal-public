@@ -56,7 +56,7 @@ py -3 portal_server.py --port 7576
 
 ## 填入自己的内容
 
-有三种方式：
+新增服务和分享均须先备封面。优先使用原生素材或完整官方标识，其次为概念图，最后为专属 SVG。每条新分享还需专属 SVG 兜底，连接地址可使用对应类型线稿。favicon 不能单独作为封面。用 `services covers` 或 `shares covers` 复核。
 
 - **用 CLI**：`python3 portal_cli.py services list --query workbench` 可查询文件。`services` 和 `shares` 均支持增删改查及 `status`。启用 `filePersistence` 并以 `--editable` 启动后，增删改会优先复用已有 Portal 标签页，在后台同步实例文件和浏览器收藏。分享空间还可以删除空分类。见 [CLI 命令示例](CLI.md)。
 - **在页面编辑**：添加服务或分享，使用卡片菜单修改、删除。适合日常少量维护。
@@ -67,7 +67,7 @@ py -3 portal_server.py --port 7576
 | `instance.json` | 站点名称、分类图标与配色、排序规则、浏览器存储键 |
 | `services.json` | 服务入口、搜索别名、备注和非网页连接串 |
 | `shares.json` | 报告、资料等分享条目，以及日期和配图引用 |
-| `artwork.json` | 各分享条目的 SVG 线稿 |
+| `artwork.json` | 服务与分享的专属 SVG 线稿 |
 
 例如，要增加网页服务，可把下面条目加入 `services.json` 的 `services` 数组，再把示例地址替换成自己的地址：
 
@@ -105,7 +105,7 @@ py -3 portal_server.py --port 7576
 请在我指定的 Personal Portal 项目目录工作。
 先读取 AGENTS.md 和 skills/portal-maintainer/SKILL.md，按任务需要查阅其他文档。
 本次任务：帮我启动导航，并把下列链接加入合适的空间和分类。
-保留已有内容，核对是否有未导出的浏览器编辑；新增分享时绘制对应线稿。
+保留已有内容，核对是否有未导出的浏览器编辑。新增服务和分享都要先准备封面，分享另备专属线稿。
 只修改这个实例，不安装自启动或发布网站，除非我另行要求。
 项目目录：填写我的实际项目目录
 链接信息：填写标题、完整 URL、用途、可选分类/日期/别名

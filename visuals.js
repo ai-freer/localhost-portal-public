@@ -22,12 +22,11 @@ const PortalVisuals = (() => {
   const category = (name, sharing = false) => icon(sharing ? (themes[name]?.icon || 'folder') : serviceIcons[name]);
   const page = '<rect x="30" y="7" width="36" height="43" rx="4" fill="var(--panel)"/><path d="M39 16h17"/>';
   const check = '<path d="m37 26 2 2 4-5m-6 15 2 2 4-5M48 26h10m-10 12h10"/>';
-  const diagrams = PortalInstance.artwork;
   function artwork(item) {
     const original = PortalInstance.shares.shares.find(s => s.id === item.id || s.url === item.url);
     const key = item.artwork || original?.artwork || '';
     const theme = themes[item.category] || {tone:'blue'};
-    const drawing = diagrams[key] || page+check;
+    const drawing = Object.hasOwn(PortalInstance.artwork,key) && PortalInstance.artwork[key] || page+check;
     return `<span class="share-illustration tone-${theme.tone}" aria-hidden="true"><svg viewBox="0 0 96 64" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">${drawing}</svg></span>`;
   }
   return {icon,category,artwork};

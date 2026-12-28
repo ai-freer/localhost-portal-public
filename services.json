@@ -11,7 +11,8 @@
       "url": "https://example.com/workspace",
       "category": "项目",
       "emoji": "🧩",
-      "note": "虚构示例：替换为你自己的项目地址"
+      "note": "虚构示例：替换为你自己的项目地址",
+      "artwork": "demo-workspace"
     },
     {
       "id": "assistant",
@@ -22,7 +23,8 @@
       "url": "https://example.com/assistant",
       "category": "AI",
       "emoji": "🤖",
-      "note": "虚构示例：你的 AI 工具入口"
+      "note": "虚构示例：你的 AI 工具入口",
+      "artwork": "demo-assistant"
     },
     {
       "id": "dashboard",
@@ -33,7 +35,8 @@
       "url": "https://example.com/dashboard",
       "category": "工具",
       "emoji": "📊",
-      "note": "虚构示例：常用数据看板"
+      "note": "虚构示例：常用数据看板",
+      "artwork": "demo-dashboard"
     },
     {
       "id": "remote",
@@ -45,7 +48,8 @@
       "category": "隧道",
       "emoji": "🖥️",
       "note": "虚构示例：展示隧道标记，不创建连接",
-      "tunnel": true
+      "tunnel": true,
+      "artwork": "demo-remote"
     }
   ]
 }
